@@ -2,6 +2,9 @@ name: gpu-userland
 
 on:
   workflow_dispatch:
+  push:
+    branches: [spes]
+    paths: ['.github/workflows/gpu.yml']
 
 jobs:
   build:
