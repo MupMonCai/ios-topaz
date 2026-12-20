@@ -1,0 +1,56 @@
+name: gpu-userland
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deps
+        run: |
+          brew install meson ninja bison flex
+          xcrun --sdk iphoneos --show-sdk-path
+          xcodebuild -version
+          mkdir -p research/mesa-build
+          python3 -m venv research/mesa-build/venv
+          research/mesa-build/venv/bin/pip -q install mako pyyaml packaging setuptools
+
+      - name: Pinned HackiOS userland
+        run: |
+          git init -q hk
+          git -C hk fetch -q --depth 1 https://github.com/oosexgang/hackios-xnu-userland.git 906425b75e02b4f99eb5d7bb1ef7c9583472d772
+          git -C hk checkout -q FETCH_HEAD
+          git -C hk rev-parse HEAD
+
+      - name: Mesa source
+        run: |
+          curl -sL --fail -o research/mesa-build/mesa-25.0.7.tar.xz https://archive.mesa3d.org/mesa-25.0.7.tar.xz
+          ls -l research/mesa-build
+
+      - name: Build Mesa (OSMesa + freedreno)
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          bash tools/build-spes-mesa-macos.sh "$PWD/hk" "$SDK"
+
+      - name: Build EAGL bridge
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          bash tools/build-spes-eagl-macos.sh "$PWD/hk" "$SDK"
+
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          cp research/mesa-build/out/libOSMesa.8.dylib research/mesa-build/out/libredwood-gl.dylib research/mesa-build/out/SHA256SUMS out/ || true
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-userland
+          path: out/
+          if-no-files-found: warn
