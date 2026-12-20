@@ -1,0 +1,189 @@
+SPES perf probe (boot-arg spesperf=1): every 5 s the kernel log gets "SPF" lines with the
+measured CPU speed, the cpufreq perf state, CPU busy %, the three busiest processes and memory.
+Diagnostic only, off unless spesperf=1.
+
+--- a/bsd/dev/sweet_sample.c
++++ b/bsd/dev/sweet_sample.c
+@@ -85,4 +85,182 @@ sweet_sample_start(void)
+ 	if (kernel_thread_start(sweet_sample_thread, NULL, &thread) == KERN_SUCCESS) {
+ 		thread_deallocate(thread);
+ 	}
++	{
++		extern void spes_perf_start(void);
++		spes_perf_start();
++	}
+ }
++
++/*
++ * SPES perf probe (boot-arg spesperf=1): every 5 s one pair of lines "SPF ..." in the kernel log.
++ *
++ *   SPF t<s> mhz<n> ps<n> busy<%> fr<MB> ac<MB> in<MB> ex<MB>
++ *       mhz  = measured speed of this core: a chain of dependent adds (one per cycle) against the
++ *              timebase, best of five runs, so a throttled or never-raised clock shows;
++ *       ps   = the Gold cpufreq-hw perf state the hardware reports (0x920);
++ *       busy = CPU time of all processes in the interval, % of the four cores;
++ *       fr/ac/in/ex = free, active, inactive and file-backed pageable memory in MB.
++ *   SPF <name> <user ms>/<system ms> ... the three processes that used the most CPU in the interval.
++ */
++#include <mach/task_info.h>
++#include <machine/machine_routines.h>
++
++extern uint64_t mach_absolute_time(void);
++extern void absolutetime_to_nanoseconds(uint64_t, uint64_t *);
++extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
++extern kern_return_t spf_task_info(task_t, task_flavor_t, task_info_t, mach_msg_type_number_t *) __asm__("_task_info");
++extern unsigned int vm_page_free_count;
++extern unsigned int vm_page_active_count;
++extern unsigned int vm_page_inactive_count;
++extern unsigned int vm_page_pageable_external_count;
++extern void spes_perf_start(void);
++
++#define SPF_MAX 192
++
++struct spf_ent {
++	int pid;
++	char name[12];
++	uint64_t user, sys;     /* total so far, mach absolute time */
++	uint64_t duser, dsys;   /* in the last interval */
++};
++
++static struct spf_ent spf_tab[SPF_MAX];
++static int spf_n;
++
++static uint32_t
++spf_mhz(void)
++{
++	uint64_t best = ~0ULL, ns = 0;
++
++	for (int r = 0; r < 5; r++) {
++		uint64_t x = 0, i, t0, t1;
++
++		t0 = mach_absolute_time();
++		for (i = 0; i < 250000; i++) {
++			__asm__ volatile (
++                                "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t"
++                                "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t"
++                                "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t"
++                                "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t" "add %0, %0, #1\n\t"
++                                : "+r" (x));
++		}
++		t1 = mach_absolute_time();
++		if (t1 - t0 < best) {
++			best = t1 - t0;
++		}
++	}
++	absolutetime_to_nanoseconds(best, &ns);
++	return ns != 0 ? (uint32_t)(4000000ULL * 1000ULL / ns) : 0;
++}
++
++static int
++spf_proc(proc_t p, __unused void *arg)
++{
++	task_t task = proc_task(p);
++	task_absolutetime_info_data_t ti;
++	mach_msg_type_number_t cnt = TASK_ABSOLUTETIME_INFO_COUNT;
++	int pid = proc_pid(p), i;
++
++	if (task == TASK_NULL) {
++		return PROC_RETURNED;
++	}
++	if (spf_task_info(task, TASK_ABSOLUTETIME_INFO, (task_info_t)&ti, &cnt) != KERN_SUCCESS) {
++		return PROC_RETURNED;
++	}
++	for (i = 0; i < spf_n; i++) {
++		if (spf_tab[i].pid == pid) {
++			break;
++		}
++	}
++	if (i == spf_n) {
++		if (spf_n == SPF_MAX) {
++			return PROC_RETURNED;
++		}
++		spf_n++;
++		spf_tab[i].pid = pid;
++		spf_tab[i].user = ti.total_user;
++		spf_tab[i].sys = ti.total_system;
++	}
++	proc_name(pid, spf_tab[i].name, (int)sizeof(spf_tab[i].name));
++	spf_tab[i].name[7] = '\0';
++	spf_tab[i].duser = ti.total_user - spf_tab[i].user;
++	spf_tab[i].dsys = ti.total_system - spf_tab[i].sys;
++	spf_tab[i].user = ti.total_user;
++	spf_tab[i].sys = ti.total_system;
++	return PROC_RETURNED;
++}
++
++static uint64_t
++spf_ms(uint64_t abs)
++{
++	uint64_t ns = 0;
++
++	absolutetime_to_nanoseconds(abs, &ns);
++	return ns / 1000000ULL;
++}
++
++static void
++spf_thread(__unused void *arg, __unused wait_result_t wr)
++{
++	static int chan;
++	vm_offset_t gold = ml_io_map(0x0f523000, 0x1000);
++	uint64_t last = mach_absolute_time();
++	uint64_t t_start = last;
++
++	(void)tsleep(&chan, PZERO, "spfwait", 30 * hz);
++	for (unsigned round = 0; round < 4320; round++) {
++		uint32_t mhz = spf_mhz();
++		uint64_t now, interval, sum = 0;
++		int top[3] = { -1, -1, -1 };
++
++		for (int i = 0; i < spf_n; i++) {
++			spf_tab[i].duser = spf_tab[i].dsys = 0;
++		}
++		proc_iterate(PROC_ALLPROCLIST, spf_proc, NULL, NULL, NULL);
++		now = mach_absolute_time();
++		interval = spf_ms(now - last);
++		last = now;
++		for (int i = 0; i < spf_n; i++) {
++			uint64_t d = spf_tab[i].duser + spf_tab[i].dsys;
++
++			sum += d;
++			for (int k = 0; k < 3; k++) {
++				if (top[k] < 0 || d > spf_tab[top[k]].duser + spf_tab[top[k]].dsys) {
++					for (int m = 2; m > k; m--) {
++						top[m] = top[m - 1];
++					}
++					top[k] = i;
++					break;
++				}
++			}
++		}
++		if (round > 0 && interval != 0) {
++			printf("SPF t%llu mhz%u ps%u busy%llu fr%llu ac%llu in%llu ex%llu\n",
++			    spf_ms(now - t_start) / 1000, mhz, gold != 0 ? (*(volatile uint32_t *)(gold + 0x920)) : 255u,
++			    spf_ms(sum) * 100 / (interval * 4),
++			    ((uint64_t)vm_page_free_count * PAGE_SIZE) >> 20, ((uint64_t)vm_page_active_count * PAGE_SIZE) >> 20,
++			    ((uint64_t)vm_page_inactive_count * PAGE_SIZE) >> 20,
++			    ((uint64_t)vm_page_pageable_external_count * PAGE_SIZE) >> 20);
++			printf("SPF %s %llu/%llu %s %llu/%llu %s %llu/%llu\n",
++			    top[0] >= 0 ? spf_tab[top[0]].name : "-",
++			    top[0] >= 0 ? spf_ms(spf_tab[top[0]].duser) : 0, top[0] >= 0 ? spf_ms(spf_tab[top[0]].dsys) : 0,
++			    top[1] >= 0 ? spf_tab[top[1]].name : "-",
++			    top[1] >= 0 ? spf_ms(spf_tab[top[1]].duser) : 0, top[1] >= 0 ? spf_ms(spf_tab[top[1]].dsys) : 0,
++			    top[2] >= 0 ? spf_tab[top[2]].name : "-",
++			    top[2] >= 0 ? spf_ms(spf_tab[top[2]].duser) : 0, top[2] >= 0 ? spf_ms(spf_tab[top[2]].dsys) : 0);
++		}
++		(void)tsleep(&chan, PZERO, "spfwait", 5 * hz);
++	}
++}
++
++void
++spes_perf_start(void)
++{
++	int on = 0;
++	thread_t thread;
++
++	(void)PE_parse_boot_argn("spesperf", &on, sizeof(on));
++	if (on == 1 && kernel_thread_start(spf_thread, NULL, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
++}
