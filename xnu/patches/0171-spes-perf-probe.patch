@@ -4,7 +4,7 @@ Diagnostic only, off unless spesperf=1.
 
 --- a/bsd/dev/sweet_sample.c
 +++ b/bsd/dev/sweet_sample.c
-@@ -85,4 +85,182 @@ sweet_sample_start(void)
+@@ -85,4 +85,253 @@ sweet_sample_start(void)
  	if (kernel_thread_start(sweet_sample_thread, NULL, &thread) == KERN_SUCCESS) {
  		thread_deallocate(thread);
  	}
@@ -23,7 +23,10 @@ Diagnostic only, off unless spesperf=1.
 + *       ps   = the Gold cpufreq-hw perf state the hardware reports (0x920);
 + *       busy = CPU time of all processes in the interval, % of the four cores;
 + *       fr/ac/in/ex = free, active, inactive and file-backed pageable memory in MB.
-+ *   SPF <name> <user ms>/<system ms> ... the three processes that used the most CPU in the interval.
++ *   SPF <name> <pid> <user ms>/<system ms> ... the four processes that used the most CPU in the interval.
++ *
++ * Boot-arg spesfreeze=NAME,NAME: every 50 ms each process of that name that is new gets SIGSTOP (a daemon
++ * that crashes at start and is started again at once costs more than it does: ReportCrash, launchd, UFS).
 + */
 +#include <mach/task_info.h>
 +#include <machine/machine_routines.h>
@@ -37,6 +40,10 @@ Diagnostic only, off unless spesperf=1.
 +extern unsigned int vm_page_inactive_count;
 +extern unsigned int vm_page_pageable_external_count;
 +extern void spes_perf_start(void);
++extern void psignal(proc_t, int);
++#ifndef SIGSTOP
++#define SIGSTOP 17
++#endif
 +
 +#define SPF_MAX 192
 +
@@ -105,7 +112,7 @@ Diagnostic only, off unless spesperf=1.
 +		spf_tab[i].sys = ti.total_system;
 +	}
 +	proc_name(pid, spf_tab[i].name, (int)sizeof(spf_tab[i].name));
-+	spf_tab[i].name[7] = '\0';
++	spf_tab[i].name[9] = '\0';
 +	spf_tab[i].duser = ti.total_user - spf_tab[i].user;
 +	spf_tab[i].dsys = ti.total_system - spf_tab[i].sys;
 +	spf_tab[i].user = ti.total_user;
@@ -134,7 +141,7 @@ Diagnostic only, off unless spesperf=1.
 +	for (unsigned round = 0; round < 4320; round++) {
 +		uint32_t mhz = spf_mhz();
 +		uint64_t now, interval, sum = 0;
-+		int top[3] = { -1, -1, -1 };
++		int top[4] = { -1, -1, -1, -1 };
 +
 +		for (int i = 0; i < spf_n; i++) {
 +			spf_tab[i].duser = spf_tab[i].dsys = 0;
@@ -147,9 +154,9 @@ Diagnostic only, off unless spesperf=1.
 +			uint64_t d = spf_tab[i].duser + spf_tab[i].dsys;
 +
 +			sum += d;
-+			for (int k = 0; k < 3; k++) {
++			for (int k = 0; k < 4; k++) {
 +				if (top[k] < 0 || d > spf_tab[top[k]].duser + spf_tab[top[k]].dsys) {
-+					for (int m = 2; m > k; m--) {
++					for (int m = 3; m > k; m--) {
 +						top[m] = top[m - 1];
 +					}
 +					top[k] = i;
@@ -164,15 +171,75 @@ Diagnostic only, off unless spesperf=1.
 +			    ((uint64_t)vm_page_free_count * PAGE_SIZE) >> 20, ((uint64_t)vm_page_active_count * PAGE_SIZE) >> 20,
 +			    ((uint64_t)vm_page_inactive_count * PAGE_SIZE) >> 20,
 +			    ((uint64_t)vm_page_pageable_external_count * PAGE_SIZE) >> 20);
-+			printf("SPF %s %llu/%llu %s %llu/%llu %s %llu/%llu\n",
-+			    top[0] >= 0 ? spf_tab[top[0]].name : "-",
-+			    top[0] >= 0 ? spf_ms(spf_tab[top[0]].duser) : 0, top[0] >= 0 ? spf_ms(spf_tab[top[0]].dsys) : 0,
-+			    top[1] >= 0 ? spf_tab[top[1]].name : "-",
-+			    top[1] >= 0 ? spf_ms(spf_tab[top[1]].duser) : 0, top[1] >= 0 ? spf_ms(spf_tab[top[1]].dsys) : 0,
-+			    top[2] >= 0 ? spf_tab[top[2]].name : "-",
-+			    top[2] >= 0 ? spf_ms(spf_tab[top[2]].duser) : 0, top[2] >= 0 ? spf_ms(spf_tab[top[2]].dsys) : 0);
++			for (int k = 0; k < 4; k += 2) {
++				int a = top[k], b = top[k + 1];
++
++				printf("SPF %s %d %llu/%llu %s %d %llu/%llu\n",
++				    a >= 0 ? spf_tab[a].name : "-", a >= 0 ? spf_tab[a].pid : 0,
++				    a >= 0 ? spf_ms(spf_tab[a].duser) : 0, a >= 0 ? spf_ms(spf_tab[a].dsys) : 0,
++				    b >= 0 ? spf_tab[b].name : "-", b >= 0 ? spf_tab[b].pid : 0,
++				    b >= 0 ? spf_ms(spf_tab[b].duser) : 0, b >= 0 ? spf_ms(spf_tab[b].dsys) : 0);
++			}
 +		}
 +		(void)tsleep(&chan, PZERO, "spfwait", 5 * hz);
++	}
++}
++
++static char spf_frz_names[128];
++static int spf_frz_seen[64];
++static unsigned spf_frz_next;
++
++static bool
++spf_listed(const char *list, const char *name)
++{
++	size_t n = strlen(name);
++
++	for (const char *t = list; *t;) {
++		const char *end = strchr(t, ',');
++		size_t tl = end ? (size_t)(end - t) : strlen(t);
++
++		if (tl == n && n > 0 && strncmp(t, name, n) == 0) {
++			return true;
++		}
++		if (!end) {
++			break;
++		}
++		t = end + 1;
++	}
++	return false;
++}
++
++static int
++spf_frz_proc(proc_t p, __unused void *arg)
++{
++	char name[17];
++	int pid = proc_pid(p);
++
++	proc_name(pid, name, (int)sizeof(name));
++	if (!spf_listed(spf_frz_names, name)) {
++		return PROC_RETURNED;
++	}
++	for (unsigned i = 0; i < 64; i++) {
++		if (spf_frz_seen[i] == pid) {
++			return PROC_RETURNED;
++		}
++	}
++	spf_frz_seen[spf_frz_next++ % 64] = pid;
++	psignal(p, SIGSTOP);
++	printf("SPF froze %s %d\n", name, pid);
++	return PROC_RETURNED;
++}
++
++static void
++spf_freezer(__unused void *arg, __unused wait_result_t wr)
++{
++	static int chan;
++	int ticks = hz / 20 > 0 ? hz / 20 : 1;
++
++	(void)tsleep(&chan, PZERO, "spffrz", 5 * hz);
++	for (unsigned n = 0; n < 4000000; n++) {
++		proc_iterate(PROC_ALLPROCLIST, spf_frz_proc, NULL, NULL, NULL);
++		(void)tsleep(&chan, PZERO, "spffrz", ticks);
 +	}
 +}
 +
@@ -184,6 +251,10 @@ Diagnostic only, off unless spesperf=1.
 +
 +	(void)PE_parse_boot_argn("spesperf", &on, sizeof(on));
 +	if (on == 1 && kernel_thread_start(spf_thread, NULL, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
++	if (PE_parse_boot_argn("spesfreeze", spf_frz_names, sizeof(spf_frz_names)) && spf_frz_names[0] != '\0' &&
++	    kernel_thread_start(spf_freezer, NULL, &thread) == KERN_SUCCESS) {
 +		thread_deallocate(thread);
 +	}
 +}
