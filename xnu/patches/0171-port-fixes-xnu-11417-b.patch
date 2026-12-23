@@ -1,0 +1,33 @@
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index ea33c33..898b7fc 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -34,8 +34,6 @@ osfmk/arm64/WKdmData.s		standard
+ osfmk/arm64/lz4_decode_arm64.s  standard
+ osfmk/arm64/lz4_encode_arm64.s  standard
+ osfmk/arm64/amcc_rorgn_ppl.c optional nos_arm_asm config_pmap_ppl
+-osfmk/arm64/amcc_rorgn_ppl_amcc.c optional nos_arm_asm config_pmap_ppl
+-osfmk/arm64/amcc_rorgn_ppl_ctrr3.c optional nos_arm_asm config_pmap_ppl
+ osfmk/arm64/amcc_rorgn_common.c optional nos_arm_asm
+ osfmk/arm64/bcopy.s standard
+ osfmk/arm64/bzero.s standard
+diff --git a/pexpert/pexpert/arm64/apple_arm64_cpu.h b/pexpert/pexpert/arm64/apple_arm64_cpu.h
+index f76d5c8..8179a20 100644
+--- a/pexpert/pexpert/arm64/apple_arm64_cpu.h
++++ b/pexpert/pexpert/arm64/apple_arm64_cpu.h
+@@ -33,6 +33,15 @@
+ #include <stdbool.h>
+ #include <sys/cdefs.h>
+ 
++#if defined(ARM64_BOARD_CONFIG_SWEET) && !defined(MPIDR_CORETYPE_SHIFT)
++/* SWEET is not an Apple SoC: its board config does not pull in apple_arm64_regs.h. */
++#define MPIDR_CORETYPE_SHIFT  (16)
++#define MPIDR_CORETYPE_WIDTH  (3)
++#define MPIDR_CORETYPE_MASK   ((1ULL << MPIDR_CORETYPE_WIDTH) - 1)
++#define MPIDR_CORETYPE_ACC_E  (0ULL)
++#define MPIDR_CORETYPE_ACC_P  (1ULL)
++#endif
++
+ /**
+  * Defines the core type of the executing CPU.
+  */
