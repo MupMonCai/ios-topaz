@@ -1,121 +1,6 @@
-diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
---- a/bsd/dev/sweet_touch.c
-+++ b/bsd/dev/sweet_touch.c
-@@ -997,10 +997,14 @@
- 	return true;
- }
- 
-+#include "spes_gpu_backend.h"
-+
- static void
- spes_glink_rpm_probe(void)
- {
--	int enabled = 0;
-+	int combined = 0;
-+	(void)PE_parse_boot_argn("spesgpu", &combined, sizeof(combined));
-+	int enabled = combined;
- 	(void)PE_parse_boot_argn("spesrpmprobe", &enabled, sizeof(enabled));
- 	if (!st.spes || enabled != 1) return;
- 
-@@ -1355,6 +1359,7 @@
- 	 * Mode 0 opts into setup without the early SQE halt. */
- 	int halt_test = 1;
- 	(void)PE_parse_boot_argn("spesgpuhalt", &halt_test, sizeof(halt_test));
-+	if (combined == 1) halt_test = 0;
- 	if (halt_test != 0) {
- 		if (halt_test != 2) halt_test = 1;
- 		struct halt_sample {
-@@ -1717,6 +1722,18 @@
- 	/* Checkpoint 2C: after GBIF/CP/UCHE hardware configuration */
- 	LOG_CP("25c. CP-2C (GBIF)");
- 
-+	if (combined == 1) {
-+		/* spes: UBWC1, 64-byte accesses, highest bank bit14; GMEM132KiB. */
-+		touch_wr(gpu, 0x382cu, 0x00100000u);
-+		touch_wr(gpu, 0x3830u, 0u);
-+		touch_wr(gpu, 0x3834u, 0x00120fffu);
-+		touch_wr(gpu, 0x3838u, 0u);
-+		touch_wr(gpu, 0x23820u, 0xbu); /* RB_NC_MODE_CNTL */
-+		touch_wr(gpu, 0x2d810u, 0xbu); /* TPL1_NC_MODE_CNTL */
-+		touch_wr(gpu, 0x2b808u, 0xbu); /* SP_NC_MODE_CNTL */
-+		touch_wr(gpu, 0x3804u, 0x00a00000u); /* UCHE_MODE_CNTL */
-+		touch_wr(gpu, 0x3864u, 1u); /* UCHE_CLIENT_PF */
-+	}
- 	/* Clear pending interrupts in RBBM and CP */
- 	touch_wr(gpu, 0x00dcu, 0xffffffffu); /* RBBM_INT_CLEAR_CMD */
- 	touch_wr(gpu, 0x00e0u, 0x00000000u); /* RBBM_INT_0_MASK */
-@@ -1774,6 +1791,7 @@
- 	}
- 	int run_sqe = 0;
- 	(void)PE_parse_boot_argn("spesgpurun", &run_sqe, sizeof(run_sqe));
-+	if (combined == 1) run_sqe = 1;
- 	if (run_sqe != 1) {
- 		printf("SPES GPU: setup verified; STOP before SQE release (no packets)\n");
- 		return;
-@@ -1941,6 +1959,7 @@
- 	    !int0_new_err_4b && !smmu_fault_4b && scratch_match;
- 	int display_test = 0;
- 	(void)PE_parse_boot_argn("spesgpudisplay", &display_test, sizeof(display_test));
-+	if (combined == 1) display_test = 1;
- 	if (!test2_ok || display_test != 1) {
- 		touch_wr(gpu, 0x2020u, 3u);
- 		printf("SPES GPU: scratch test %s; STOP\n", test2_ok ? "PASS" : "FAIL");
-@@ -2047,6 +2066,7 @@
- 	    display_retired && matched == 1024 ? "PASS" : "FAIL", matched, color);
- 	int bridge_test = 0;
- 	(void)PE_parse_boot_argn("spesgpuib", &bridge_test, sizeof(bridge_test));
-+	if (combined == 1) bridge_test = 1;
- 	if (!display_retired || matched != 1024 || bridge_test != 1) {
- 		touch_wr(gpu, 0x2020u, 3u);
- 		return;
-@@ -2091,6 +2111,7 @@
- 	    ib_value, fence_value, fence_poll);
- 	int repeat_test = 0;
- 	(void)PE_parse_boot_argn("spesgpurepeat", &repeat_test, sizeof(repeat_test));
-+	if (combined == 1) repeat_test = 1;
- 	bool passed = ib_retired && fence_clean && ib_value == 0x1b610001u && fence_value == 1u;
- 	unsigned completed = 0, wraps = 0;
- 	if (passed && repeat_test == 1) {
-@@ -2120,10 +2141,12 @@
- 		printf("SPES GPU: REPEAT %s completed=%u/512 wraps=%u fence=%u rptr=%u wptr=%u\n",
- 		    passed && completed == 512 && wraps >= 2 ? "PASS" : "FAIL",
- 		    completed, wraps, scratch[9], touch_rd(gpu, 0x2018u), w);
--		(void)spes_gpu_retire(gpu, smmu, context, w, "REPEAT_STATUS");
-+		passed = passed && completed == 512 && wraps >= 2 &&
-+		    spes_gpu_retire(gpu, smmu, context, w, "REPEAT_STATUS");
- 	}
- 	int remap_test = 0;
- 	(void)PE_parse_boot_argn("spesgpuremap", &remap_test, sizeof(remap_test));
-+	if (combined == 1) remap_test = 1;
- 	if (passed && remap_test == 1) {
- 		/* Unused VA 0x10010000, leaf 16; owned DMA pages +e000 and +f000.
- 		 * Ring, firmware, IB and completion fence mappings remain unchanged. */
-@@ -2171,9 +2194,11 @@
- 		printf("SPES GPU: REMAP %s stages=%u/3 unmapped=%u pte=%#llx\n",
- 		    remap_ok && stages == 3 && unmapped && clean ? "PASS" : "FAIL",
- 		    stages, (unsigned)unmapped, l3_target[16]);
-+		passed = remap_ok && stages == 3 && unmapped && clean;
- 	}
- 	int buffer_test = 0;
- 	(void)PE_parse_boot_argn("spesgpubuffers", &buffer_test, sizeof(buffer_test));
-+	if (combined == 1) buffer_test = 1;
- 	if (passed && buffer_test == 1) {
- 		struct spes_gpu_pool pool = {0};
- 		vm_offset_t memory_a = 0, memory_b = 0;
-@@ -2230,7 +2255,10 @@
- 		printf("SPES GPU: BUFFERS %s A=%#x B=%#x fence=%u released=%u reused=%u clean=%u poisoned=%u\n",
- 		    ok && released && reused && cleaned ? "PASS" : "FAIL", a[0], b[0], scratch[9],
- 		    (unsigned)released, (unsigned)reused, (unsigned)cleaned, (unsigned)pool.poisoned);
--	}
-+		passed = ok && released && reused && cleaned;
-+	}
-+	if (combined == 1 && passed &&
-+	    spes_gpu_backend_start(gpu, smmu, context, gpu_dma_va, l2, w)) return;
- 	touch_wr(gpu, 0x2020u, 3u);
- }
- 
 diff --git a/bsd/dev/spes_gpu_backend.h b/bsd/dev/spes_gpu_backend.h
 new file mode 100644
+index 0000000..f4bffa8
 --- /dev/null
 +++ b/bsd/dev/spes_gpu_backend.h
 @@ -0,0 +1,264 @@
@@ -383,8 +268,125 @@ new file mode 100644
 + printf("SPES GPU: persistent backend ready; queued submissions, %llu MiB VA\n", SPES_GPU_SIZE >> 20);
 + return true;
 +}
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 060cea6..e69b38d 100644
+--- a/bsd/dev/sweet_touch.c
++++ b/bsd/dev/sweet_touch.c
+@@ -997,10 +997,14 @@ spes_gpu_buffer_free(struct spes_gpu_pool *pool, uint32_t token,
+ 	return true;
+ }
+ 
++#include "spes_gpu_backend.h"
++
+ static void
+ spes_glink_rpm_probe(void)
+ {
+-	int enabled = 0;
++	int combined = 0;
++	(void)PE_parse_boot_argn("spesgpu", &combined, sizeof(combined));
++	int enabled = combined;
+ 	(void)PE_parse_boot_argn("spesrpmprobe", &enabled, sizeof(enabled));
+ 	if (!st.spes || enabled != 1) return;
+ 
+@@ -1355,6 +1359,7 @@ spes_glink_rpm_probe(void)
+ 	 * Mode 0 opts into setup without the early SQE halt. */
+ 	int halt_test = 1;
+ 	(void)PE_parse_boot_argn("spesgpuhalt", &halt_test, sizeof(halt_test));
++	if (combined == 1) halt_test = 0;
+ 	if (halt_test != 0) {
+ 		if (halt_test != 2) halt_test = 1;
+ 		struct halt_sample {
+@@ -1717,6 +1722,18 @@ spes_glink_rpm_probe(void)
+ 	/* Checkpoint 2C: after GBIF/CP/UCHE hardware configuration */
+ 	LOG_CP("25c. CP-2C (GBIF)");
+ 
++	if (combined == 1) {
++		/* spes: UBWC1, 64-byte accesses, highest bank bit14; GMEM132KiB. */
++		touch_wr(gpu, 0x382cu, 0x00100000u);
++		touch_wr(gpu, 0x3830u, 0u);
++		touch_wr(gpu, 0x3834u, 0x00120fffu);
++		touch_wr(gpu, 0x3838u, 0u);
++		touch_wr(gpu, 0x23820u, 0xbu); /* RB_NC_MODE_CNTL */
++		touch_wr(gpu, 0x2d810u, 0xbu); /* TPL1_NC_MODE_CNTL */
++		touch_wr(gpu, 0x2b808u, 0xbu); /* SP_NC_MODE_CNTL */
++		touch_wr(gpu, 0x3804u, 0x00a00000u); /* UCHE_MODE_CNTL */
++		touch_wr(gpu, 0x3864u, 1u); /* UCHE_CLIENT_PF */
++	}
+ 	/* Clear pending interrupts in RBBM and CP */
+ 	touch_wr(gpu, 0x00dcu, 0xffffffffu); /* RBBM_INT_CLEAR_CMD */
+ 	touch_wr(gpu, 0x00e0u, 0x00000000u); /* RBBM_INT_0_MASK */
+@@ -1774,6 +1791,7 @@ spes_glink_rpm_probe(void)
+ 	}
+ 	int run_sqe = 0;
+ 	(void)PE_parse_boot_argn("spesgpurun", &run_sqe, sizeof(run_sqe));
++	if (combined == 1) run_sqe = 1;
+ 	if (run_sqe != 1) {
+ 		printf("SPES GPU: setup verified; STOP before SQE release (no packets)\n");
+ 		return;
+@@ -1941,6 +1959,7 @@ spes_glink_rpm_probe(void)
+ 	    !int0_new_err_4b && !smmu_fault_4b && scratch_match;
+ 	int display_test = 0;
+ 	(void)PE_parse_boot_argn("spesgpudisplay", &display_test, sizeof(display_test));
++	if (combined == 1) display_test = 1;
+ 	if (!test2_ok || display_test != 1) {
+ 		touch_wr(gpu, 0x2020u, 3u);
+ 		printf("SPES GPU: scratch test %s; STOP\n", test2_ok ? "PASS" : "FAIL");
+@@ -2047,6 +2066,7 @@ spes_glink_rpm_probe(void)
+ 	    display_retired && matched == 1024 ? "PASS" : "FAIL", matched, color);
+ 	int bridge_test = 0;
+ 	(void)PE_parse_boot_argn("spesgpuib", &bridge_test, sizeof(bridge_test));
++	if (combined == 1) bridge_test = 1;
+ 	if (!display_retired || matched != 1024 || bridge_test != 1) {
+ 		touch_wr(gpu, 0x2020u, 3u);
+ 		return;
+@@ -2091,6 +2111,7 @@ spes_glink_rpm_probe(void)
+ 	    ib_value, fence_value, fence_poll);
+ 	int repeat_test = 0;
+ 	(void)PE_parse_boot_argn("spesgpurepeat", &repeat_test, sizeof(repeat_test));
++	if (combined == 1) repeat_test = 1;
+ 	bool passed = ib_retired && fence_clean && ib_value == 0x1b610001u && fence_value == 1u;
+ 	unsigned completed = 0, wraps = 0;
+ 	if (passed && repeat_test == 1) {
+@@ -2120,10 +2141,12 @@ spes_glink_rpm_probe(void)
+ 		printf("SPES GPU: REPEAT %s completed=%u/512 wraps=%u fence=%u rptr=%u wptr=%u\n",
+ 		    passed && completed == 512 && wraps >= 2 ? "PASS" : "FAIL",
+ 		    completed, wraps, scratch[9], touch_rd(gpu, 0x2018u), w);
+-		(void)spes_gpu_retire(gpu, smmu, context, w, "REPEAT_STATUS");
++		passed = passed && completed == 512 && wraps >= 2 &&
++		    spes_gpu_retire(gpu, smmu, context, w, "REPEAT_STATUS");
+ 	}
+ 	int remap_test = 0;
+ 	(void)PE_parse_boot_argn("spesgpuremap", &remap_test, sizeof(remap_test));
++	if (combined == 1) remap_test = 1;
+ 	if (passed && remap_test == 1) {
+ 		/* Unused VA 0x10010000, leaf 16; owned DMA pages +e000 and +f000.
+ 		 * Ring, firmware, IB and completion fence mappings remain unchanged. */
+@@ -2171,9 +2194,11 @@ spes_glink_rpm_probe(void)
+ 		printf("SPES GPU: REMAP %s stages=%u/3 unmapped=%u pte=%#llx\n",
+ 		    remap_ok && stages == 3 && unmapped && clean ? "PASS" : "FAIL",
+ 		    stages, (unsigned)unmapped, l3_target[16]);
++		passed = remap_ok && stages == 3 && unmapped && clean;
+ 	}
+ 	int buffer_test = 0;
+ 	(void)PE_parse_boot_argn("spesgpubuffers", &buffer_test, sizeof(buffer_test));
++	if (combined == 1) buffer_test = 1;
+ 	if (passed && buffer_test == 1) {
+ 		struct spes_gpu_pool pool = {0};
+ 		vm_offset_t memory_a = 0, memory_b = 0;
+@@ -2230,7 +2255,10 @@ spes_glink_rpm_probe(void)
+ 		printf("SPES GPU: BUFFERS %s A=%#x B=%#x fence=%u released=%u reused=%u clean=%u poisoned=%u\n",
+ 		    ok && released && reused && cleaned ? "PASS" : "FAIL", a[0], b[0], scratch[9],
+ 		    (unsigned)released, (unsigned)reused, (unsigned)cleaned, (unsigned)pool.poisoned);
++		passed = ok && released && reused && cleaned;
+ 	}
++	if (combined == 1 && passed &&
++	    spes_gpu_backend_start(gpu, smmu, context, gpu_dma_va, l2, w)) return;
+ 	touch_wr(gpu, 0x2020u, 3u);
+ }
+ 
 diff --git a/iokit/Kernel/arm/RedwoodGPU.cpp b/iokit/Kernel/arm/RedwoodGPU.cpp
 new file mode 100644
+index 0000000..641b935
 --- /dev/null
 +++ b/iokit/Kernel/arm/RedwoodGPU.cpp
 @@ -0,0 +1,1310 @@
@@ -1699,11 +1701,14 @@ new file mode 100644
 +	return ret;
 +}
 diff --git a/iokit/conf/files.arm64 b/iokit/conf/files.arm64
+index 038a22d..70acaac 100644
 --- a/iokit/conf/files.arm64
 +++ b/iokit/conf/files.arm64
-@@ -21,3 +21,5 @@
- iokit/Kernel/arm/hid/IOHIDEvent.cpp                              optional iokitcpp
+@@ -22,5 +22,7 @@ iokit/Kernel/arm/hid/IOHIDEvent.cpp                              optional iokitc
  iokit/Kernel/arm/hid/IOHIDEventServiceQueue.cpp                  optional iokitcpp
  iokit/Kernel/arm/hid/IOHIDEventServiceUserClient.cpp             optional iokitcpp
-+
+ 
 +iokit/Kernel/arm/RedwoodGPU.cpp optional iokitcpp
++
+ # tightbeamc generated implementation files
+ ./Exclaves/IOService.tightbeam.c		optional iokitcpp config_exclaves

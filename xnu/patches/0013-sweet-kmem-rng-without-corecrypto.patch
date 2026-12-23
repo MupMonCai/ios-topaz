@@ -1,7 +1,8 @@
 diff --git a/osfmk/vm/vm_kern.c b/osfmk/vm/vm_kern.c
+index 6f4b1e0..41c2e92 100644
 --- a/osfmk/vm/vm_kern.c
 +++ b/osfmk/vm/vm_kern.c
-@@ -2439,22 +2439,68 @@
+@@ -2790,22 +2790,68 @@ kmem_sizeclass_init(void)
  	}
  }
  
@@ -71,7 +72,7 @@ diff --git a/osfmk/vm/vm_kern.c b/osfmk/vm/vm_kern.c
  		}
  	}
  }
-@@ -2711,17 +2757,20 @@
+@@ -3062,17 +3108,20 @@ kmem_get_next_slot(
  	assert(num_slots > 0);
  	if (__improbable(startup_phase < STARTUP_SUB_EARLY_BOOT)) {
  		/*

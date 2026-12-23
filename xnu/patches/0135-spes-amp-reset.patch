@@ -1,12 +1,8 @@
-Amplifier resets: find GPIO 35/106's tile by reading all three, pulse the reset, read the ids.
-
-all15: the SE1 bus works (max77729 0x66 -> 0x15, sc8551 0x65 -> 0x29) but both aw87xxx NACK:
-held in reset. A pin is driven only when exactly one tile shows a register for it; the reset
-is pulsed as Linux aw87xxx does (low 2 ms, high, 2 ms) and the amplifier stays powered down.
-
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+index 2c2533e..870bd36 100644
 --- a/bsd/dev/spes_amp.c
 +++ b/bsd/dev/spes_amp.c
-@@ -35,6 +35,7 @@
+@@ -35,6 +35,7 @@ void spes_amp_init(void);
   */
  #define AMP_WEST_PA     0x00500000u
  
@@ -14,12 +10,10 @@ is pulsed as Linux aw87xxx does (low 2 ms, high, 2 ms) and the amplifier stays p
  /* GENI registers and I2C packing as bsd/dev/sweet_touch.c (i2c-qcom-geni.c). */
  #define SE_STATUS       0x040u
  #define SE_MCLK         0x048u
-@@ -79,6 +80,55 @@
- 		delay(10);
- 	}
+@@ -81,6 +82,55 @@ amp_wait_clear(vm_offset_t b, uint32_t o, uint32_t mask)
  	return false;
-+}
-+
+ }
+ 
 +/*
 + * The amplifier resets (GPIO 35 for 0x5b, GPIO 106 for 0x58, active low). khaje's pin-to-tile
 + * table is not at hand: known pins are GPIO 4 on 0x500000 (0x207) and GPIO 98 on 0x900000
@@ -67,17 +61,19 @@ is pulsed as Linux aw87xxx does (low 2 ms, high, 2 ms) and the amplifier stays p
 +	printf("SPES AMP: GPIO%u reset pulsed, now cfg %#x io %#x\n", pin, amp_rd(tile, pin * 0x1000u),
 +	    amp_rd(tile, pin * 0x1000u + 4u));
 +	return true;
- }
- 
++}
++
  static bool
-@@ -270,8 +320,20 @@
+ amp_se_setup(vm_offset_t se, uint32_t rx)
+ {
+@@ -270,7 +320,19 @@ spes_amp_init(void)
  		printf("SPES AMP: %#x %s: reg 0 %s %#x\n", chips[i].addr, chips[i].what, how[err],
  		    err == 0 ? id : (unsigned)err);
  		if (err == 3) {
 -			break;
 +			return;
- 		}
- 	}
++		}
++	}
 +	static const struct { uint32_t pin; uint8_t addr; } amps[] = { { 106, 0x58 }, { 35, 0x5b } };
 +	for (unsigned i = 0; i < 2; i++) {
 +		if (!amp_reset_pulse(amps[i].pin)) {
@@ -88,7 +84,6 @@ is pulsed as Linux aw87xxx does (low 2 ms, high, 2 ms) and the amplifier stays p
 +		printf("SPES AMP: %#x after reset: reg 0 %s %#x\n", amps[i].addr, how[err], err == 0 ? id : (unsigned)err);
 +		if (err == 3) {
 +			return;
-+		}
-+	}
+ 		}
+ 	}
  }
- #endif /* ARM64_BOARD_CONFIG_SWEET */

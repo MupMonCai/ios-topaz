@@ -1,6 +1,9 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index a41758f..9d948e9 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -38,4 +38,8 @@
+@@ -37,6 +37,10 @@
+ #include "SweetSurface.h"
  
  extern "C" int sweet_console_muted;     /* osfmk/console/serial_console.c */
 +/* RedwoodGPU.cpp and spes_gpu_backend.h, for the log a wait that came to nothing leaves. */
@@ -9,39 +12,49 @@
 +extern "C" void redwood_gpu_ring(uint32_t *rptr, uint32_t *tail);
  extern "C" void spes_modem_init(void);  /* iokit/Kernel/arm/SpesModem.cpp (boot-arg modem=1) */
  
-@@ -51,4 +55,5 @@
+ #if defined(SWEET)
+@@ -50,6 +54,7 @@ extern "C" void spes_modem_init(void);  /* iokit/Kernel/arm/SpesModem.cpp (boot-
+ #include <IOKit/system.h>
  #include <pexpert/pexpert.h>
  #include <kern/clock.h>
 +#include <mach/mach_time.h>
  #include <sys/proc.h>
  
-@@ -118,4 +123,5 @@
+ enum {
+@@ -117,12 +122,13 @@ public:
+ 	uint32_t      fFlushTicks;    /* vsync ticks between panel copies */
  	bool          fPowerOff;      /* RequestPowerChange(0) */
  	uint32_t      fFadeStep;      /* fade-out steps done while off */
 +	uint32_t      fMissed;        /* frames held back because the GPU was not done with them */
  
  	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
-@@ -123,5 +129,5 @@
+ 	void addClient(IOMobileFramebufferUserClient *client);
  	void removeClient(IOMobileFramebufferUserClient *client);
  	void swap(const uint8_t *rec);
 -	void present(const uint8_t *rec);
 +	bool present(const uint8_t *rec);
  };
  
-@@ -208,4 +214,6 @@
+ /* Adapted from ios-topaz 0138: avoid QuartzCore's 30-second service wait.
+@@ -207,6 +213,8 @@ AppleCLCD::start(IOService *provider)
+ 	fVsync->setTimeoutUS(SWEET_FB_VSYNC_US);
  
  	setProperty(kIOUserClientClassKey, "IOMobileFramebufferUserClient");
 +	/* For EAGL (HackiOS eagl.c display_waits()): swaps wait for the GPU, so frames need not be finished first. */
 +	setProperty("RedwoodWaitsForGPU", kOSBooleanTrue);
  	setProperty("external", false);
  	setProperty("DisplayPipePlaneBaseAlignment", 64ULL, 32);
-@@ -251,4 +259,5 @@
+ 	registerService();
+@@ -250,6 +258,7 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 		if (step <= 6) {
  			fb->fFadeStep = step + 1;
  		}
 +		fb->fDirty = false;             /* nothing is shown while off: do not hold a swap */
  		IOLockUnlock(fb->fLock);
  		if (step <= 6) {
-@@ -269,11 +278,19 @@
+ 			for (uint32_t y = 0; y < fb->fHeight; y++) {
+@@ -268,13 +277,21 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ 		rec = (uint8_t *)IOMallocData(SWEET_FB_SWAP_REC_SIZE);
  		if (rec != NULL) {
  			memcpy(rec, fb->fPending, SWEET_FB_SWAP_REC_SIZE);
 -			fb->fDirty = false;
@@ -63,7 +76,9 @@
 +		IOLockUnlock(fb->fLock);
  	}
  	sender->setTimeoutUS(SWEET_FB_VSYNC_US);
-@@ -320,5 +337,27 @@
+ }
+@@ -319,7 +336,29 @@ static uint64_t sweet_fb_swap_count;
+ void
  AppleCLCD::swap(const uint8_t *rec)
  {
 +	uint64_t began = mach_absolute_time();
@@ -91,7 +106,9 @@
 +	}
  	memcpy(fPending, rec, SWEET_FB_SWAP_REC_SIZE);
  	fDirty = true;
-@@ -329,9 +368,9 @@
+ 	IOLockUnlock(fLock);
+@@ -328,11 +367,11 @@ AppleCLCD::swap(const uint8_t *rec)
+ 	}
  }
  
 -void
@@ -103,7 +120,9 @@
 +	bool ready = true;
  
  	if (!fConsolePaused) {
-@@ -344,4 +383,33 @@
+ 		int quiet = 0;
+@@ -343,6 +382,35 @@ AppleCLCD::present(const uint8_t *rec)
+ 			sweet_console_muted = 1;
  		}
  	}
 +	/*
@@ -137,21 +156,29 @@
 +	}
  
  	for (uint32_t layer = 0; layer < SWEET_FB_LAYERS; layer++) {
-@@ -420,4 +488,5 @@
+ 		uint32_t id = get32(rec, 0x54 + 4 * layer);
+@@ -419,6 +487,7 @@ AppleCLCD::present(const uint8_t *rec)
+ 		}
  		s->release();
  	}
 +	return true;
  }
  
+ bool
+diff --git a/iokit/Kernel/arm/SweetSurface.h b/iokit/Kernel/arm/SweetSurface.h
+index 21cec13..36de73f 100644
 --- a/iokit/Kernel/arm/SweetSurface.h
 +++ b/iokit/Kernel/arm/SweetSurface.h
-@@ -43,4 +43,5 @@
+@@ -42,6 +42,7 @@ public:
+ 	IOMemoryMap              *kernelMap;    /* lazily created for kernel copies */
  	OSDictionary             *values;       /* IOSurfaceSetValue & co. */
  	uint32_t                  purgeable;    /* IOSurfaceSetPurgeable state */
 +	uint32_t                  drawn;        /* the GPU's last submission naming the pixels (0: none; RedwoodGPU.cpp) */
  
  	bool init() APPLE_KEXT_OVERRIDE { return OSObject::init(); }
-@@ -65,4 +66,7 @@
+ 	void free() APPLE_KEXT_OVERRIDE;
+@@ -64,5 +65,8 @@ SweetSurface *sweet_surface_create_physical(uint64_t phys, uint32_t width,
+ /* Send right for the surface in task (IOSurfaceLookupFromMachPort). */
  mach_port_name_t sweet_surface_port_in_task(SweetSurface *surface, task_t task);
  
 +/* Whether the GPU is done with the surface's pixels, waiting up to that long (RedwoodGPU.cpp). */

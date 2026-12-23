@@ -1,13 +1,8 @@
-LaunchServices: sweetlsrestore=1 puts the .bak databases back; a reset never overwrites a .bak.
-
-all15: both stores moved aside, but lsd did not finish rebuilding in 9 minutes and SpringBoard
-waited for it in _LSContextInitCommon (CCSModuleRepository -> LSApplicationRecord) at the Apple
-logo. Every later boot would wait the same way, and a second reset would have renamed the
-partial new database over the good backup.
-
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 89d97ab..68f8553 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -14588,6 +14588,11 @@
+@@ -15021,6 +15021,11 @@ fs_snapshot(__unused proc_t p, struct fs_snapshot_args *uap,
   * _stateLock_setupSwitcherConfigurationForFirstTime] and there is no wallpaper. HackiOS has a
   * fresh /private/var every boot, so its database is always new. The files are renamed to .bak,
   * not removed; a rename that finds nothing (already moved) is reported and harmless.
@@ -19,7 +14,7 @@ partial new database over the good backup.
   */
  void sweet_ls_reset(void);
  void
-@@ -14599,17 +14604,35 @@
+@@ -15032,17 +15037,35 @@ sweet_ls_reset(void)
  		"/private/var/mobile/Containers/Data/InternalDaemon/E440478E-94EE-4C07-A184-35F73711651B/"
  		"Library/Caches/SystemDataOnly-com.apple.LaunchServices-4035-v2.csstore",
  	};

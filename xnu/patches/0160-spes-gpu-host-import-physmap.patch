@@ -1,25 +1,18 @@
-Host import (0x49) without a kernel mapping of the program's pages; every refusal logged.
-
-all37 (carenderprobe): "negronigl: USERPTR of 0x103514000 (+32768): errno 12" and NegroniMetal "no-copy
-buffer refused": the kernel returned kIOReturnNoMemory with no log line, i.e. from the descriptor or the
-createMappingInTask(kernel_task) of 0156. CoreAnimation's image and glyph memory then took another
-upload path (and came out flipped). The pages are pushed out of the cache through the physical map
-(phystokv of each wired segment) at import and before every submission that names them; no kernel
-mapping is made.
-
+diff --git a/iokit/Kernel/arm/RedwoodGPU.cpp b/iokit/Kernel/arm/RedwoodGPU.cpp
+index 23eaa07..85ec769 100644
 --- a/iokit/Kernel/arm/RedwoodGPU.cpp
 +++ b/iokit/Kernel/arm/RedwoodGPU.cpp
-@@ -422,10 +422,33 @@
+@@ -422,9 +422,32 @@ struct gpu_buffer {
  	bool                            seen;           /* by the program: mapped, and from then on written by it */
  	uint32_t                        fence;          /* the last submission that names it (0: none has) */
  	bool                            host;           /* the program's own pages (0x49), wired while the buffer lives */
 -	IOMemoryMap *                   map;            /* ... and the kernel's mapping of them, to push them out of the cache */
 +	IOMemoryMap *                   map;            /* (unused since 0160: pushed through the physical map) */
  };
-+
-+extern "C" vm_map_address_t phystokv(uint64_t pa);   /* osfmk/arm pmap (pmap_paddr_t = uint64_t) */
  
- /*
++extern "C" vm_map_address_t phystokv(uint64_t pa);   /* osfmk/arm pmap (pmap_paddr_t = uint64_t) */
++
++/*
 + * The program's pages of a host buffer out of this processor's cache, through the kernel's map of
 + * all physical memory (the pages are wired, so their addresses hold). 0156 mapped them into the
 + * kernel instead, and that mapping failed for CoreAnimation's image memory (all37:
@@ -40,11 +33,10 @@ mapping is made.
 +	}
 +}
 +
-+/*
+ /*
   * A buffer given back while the GPU is still at it: its memory and its place in the GPU's
   * address space are kept until the submission is done, and nobody waits for that. (A window
-  * server that makes a surface for every frame gives the last frame's back while the GPU draws
-@@ -955,32 +978,34 @@
+@@ -955,32 +978,34 @@ RedwoodGPUUserClient::hostBuffer(struct redwood_userptr * request)
  	memory = IOMemoryDescriptor::withAddressRange((mach_vm_address_t)request->pointer, (mach_vm_size_t)request->size,
  	    readOnly ? kIODirectionOut : kIODirectionInOut, fTask);
  	if (memory == NULL) {
@@ -90,7 +82,7 @@ mapping is made.
  		memory->complete();
  		memory->release();
  		return kIOReturnNoMemory;
-@@ -1103,7 +1128,11 @@
+@@ -1103,7 +1128,11 @@ RedwoodGPUUserClient::submit(struct msm_gem_submit * request)
  		} else if (!b->host && (!b->seen || !gGPUCached)) {
  			continue;                       /* (the program's own pages, 0x49: every time) */
  		}

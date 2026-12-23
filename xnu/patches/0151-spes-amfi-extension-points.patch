@@ -1,22 +1,11 @@
-Wallpaper: answer AMFI's "boot-arg state" so ExtensionKit reads the extension points.
-
-Snapshot 20261025c (after the all26 rebuild with 0147): both LaunchServices stores still hold no
-PlugInKit extension at all -- no poster provider, only the six ExtensionKit points; the apps that
-host them (AegirProxyApp, Weather placeholder, PaperBoard) are registered without their PlugIns.
-HackiOS kern_minimac.c names the cause: ExtensionKit asks AMFI request 0x60 and, unless the
-answer says AMFI is not enforcing (bits 0x86), wants extensions.plist.sig verified by AMFI's IOKit
-service; without it no extension point is known and every extension is refused. Our policy was
-called "SWEET AMFI", so __mac_syscall("AMFI", ...) got ENOPOLICY. Rename it and answer 0x60.
-sweetlsreset=3 moves the stores to .bak3 for one more rebuild (.bak and .bak2 kept).
-
+diff --git a/bsd/kern/sweet_amfi.c b/bsd/kern/sweet_amfi.c
+index 433e7cf..f2bf6aa 100644
 --- a/bsd/kern/sweet_amfi.c
 +++ b/bsd/kern/sweet_amfi.c
-@@ -385,10 +385,42 @@
- 		printf("SWEET Sandbox: %s op %d (%s)\n", name, call, call == 4 ? "answered" : "allowed");
- 	}
+@@ -387,8 +387,40 @@ sweet_sandbox_syscall(struct proc *p, int call, user_addr_t arg)
  	return call == 4 ? sweet_sandbox_container_path(arg) : 0;
-+}
-+
+ }
+ 
 +/*
 + * __mac_syscall("AMFI", ...) from libamfi reaches the policy of that name only. Request 0x60
 + * ("query boot-arg state", amfi_interface_query_bootarg_state) gets 64 bits of flags, one per
@@ -46,15 +35,15 @@ sweetlsreset=3 moves the stores to .bak3 for one more rebuild (.bak and .bak2 ke
 +	}
 +	uint64_t state = SWEET_AMFI_NOT_ENFORCING;
 +	return copyout(&state, arg, sizeof(state));
- }
- 
++}
++
  static const struct mac_policy_ops sweet_amfi_mac_ops = {
  	.mpo_vnode_check_signature = sweet_amfi_vnode_check_signature,
 +	.mpo_policy_syscall = sweet_amfi_syscall,
  };
  
  /*
-@@ -442,7 +474,7 @@
+@@ -442,7 +474,7 @@ static struct mac_policy_conf sweet_sandbox_mac_conf = {
  static mac_policy_handle_t sweet_sandbox_mac_handle;
  
  static struct mac_policy_conf sweet_amfi_mac_conf = {
@@ -63,9 +52,11 @@ sweetlsreset=3 moves the stores to .bak3 for one more rebuild (.bak and .bak2 ke
  	.mpc_fullname = "SWEET built-in Mobile File Integrity",
  	.mpc_ops = &sweet_amfi_mac_ops,
  };
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index cce2bb6..69f0420 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -14638,13 +14638,15 @@
+@@ -15071,13 +15071,15 @@ sweet_ls_reset(void)
  	int reset = 0, restore = 0;
  	(void)PE_parse_boot_argn("sweetlsreset", &reset, sizeof(reset));
  	(void)PE_parse_boot_argn("sweetlsrestore", &restore, sizeof(restore));

@@ -1,6 +1,8 @@
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 6c82903..7dd8949 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -638,6 +638,45 @@
+@@ -638,6 +638,45 @@ spes_rpm_inspect(void)
  	}
  }
  
@@ -46,7 +48,7 @@
  static void
  touch_thread(void *arg, wait_result_t result)
  {
-@@ -664,6 +703,7 @@
+@@ -664,6 +703,7 @@ touch_thread(void *arg, wait_result_t result)
  		printf("SWEET TOUCH: MMIO mapping failed\n");
  		goto out;
  	}

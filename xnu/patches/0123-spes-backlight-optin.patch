@@ -1,9 +1,8 @@
-backlight-control only with sweetbacklight=1: with it backboardd stopped drawing after the
-first wake and never set a brightness level (all8).
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 1a7f771..5f46c60 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -307,8 +307,15 @@
+@@ -307,8 +307,15 @@ AppleCLCD::start(IOService *provider)
  				IOLog("SWEET FB: DSI0 ctrl %#x: panel commands on (sleep, brightness), buffer %#llx\n",
  				    *(volatile uint32_t *)(fDsi + 0x004), fDsiBufPhys);
  				setProperty("IOMFBBrightnessLevel", (unsigned long long)(250u << 16), 32);

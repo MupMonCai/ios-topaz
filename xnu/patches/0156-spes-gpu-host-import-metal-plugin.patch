@@ -1,17 +1,8 @@
-Metal path, kernel side: host-memory import (0x49) and the Metal plug-in names (spesmetal=1).
-
-metal2vulkan requires VK_EXT_external_memory_host, which Turnip's drm layer (iOSPlus10 negronigl
-drm) builds on request 0x49: a buffer over the caller's own pages. Ported from iOSPlus10 0232 onto
-our RedwoodGPU: the pages are wired and mapped for the kernel, pushed out of the cache at import
-and before every submission that names them, never kept for reuse, waited for and unwired on free;
-clientMemoryForType refuses them (the program has its own mapping).
-
-Boot-arg spesmetal=1 names iOSPlus10's NegroniMetal plug-in on IOAcceleratorES (MetalPluginName,
-MetalPluginClassName), which Metal.framework's device registration reads. Off by default.
-
+diff --git a/iokit/Kernel/arm/RedwoodGPU.cpp b/iokit/Kernel/arm/RedwoodGPU.cpp
+index 641b935..e6ca021 100644
 --- a/iokit/Kernel/arm/RedwoodGPU.cpp
 +++ b/iokit/Kernel/arm/RedwoodGPU.cpp
-@@ -94,6 +94,7 @@
+@@ -94,6 +94,7 @@ enum {
  	kMsmSubmitQueueNew      = 0x4a,
  	kMsmSubmitQueueClose    = 0x4b,
  	kMsmSubmitQueueQuery    = 0x4c,
@@ -19,7 +10,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  	kRedwoodGPUWorked       = 0x7d,         /* ours: how long the 3D core itself has worked, and on how many */
  	kRedwoodSurface         = 0x7e,         /* ours: an IOSurface's memory as a buffer */
  	kRedwoodShow            = 0x7f,         /* ours: pixels of the caller's onto the panel, to see a test's result */
-@@ -161,6 +162,19 @@
+@@ -161,6 +162,19 @@ struct redwood_surface {
  	uint32_t offset, rowBytes;              /* where the pixels start in it and how long a row of them is, */
  	uint32_t width, height, pixelFormat, planes;    /* and what they are */
  };
@@ -39,7 +30,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  struct redwood_show {
  	uint64_t pixels;
  	uint32_t width, height, rowBytes, pad;
-@@ -401,6 +415,8 @@
+@@ -401,6 +415,8 @@ struct gpu_buffer {
  	uint64_t                        pushed;         /* ... and when that was */
  	bool                            seen;           /* by the program: mapped, and from then on written by it */
  	uint32_t                        fence;          /* the last submission that names it (0: none has) */
@@ -48,7 +39,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  };
  
  /*
-@@ -467,6 +483,7 @@
+@@ -467,6 +483,7 @@ class RedwoodGPUUserClient : public IOUserClient
  	void reap(void);
  	IOReturn gemNew(struct msm_gem_new * request);
  	IOReturn surfaceBuffer(struct redwood_surface * request);
@@ -56,7 +47,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  	IOReturn gemInfo(struct msm_gem_info * request);
  	IOReturn submit(struct msm_gem_submit * request);
  	IOReturn show(const struct redwood_show * request);
-@@ -514,10 +531,10 @@
+@@ -514,10 +531,10 @@ RedwoodGPUUserClient::freeBuffer(struct gpu_buffer * b)
  	if (!redwood_gpu_ready()) return; /* Keep descriptors retained after a fault. */
  	bool busy = redwood_gpu_ready() && b->fence != 0 && !redwood_gpu_done(b->fence);
  
@@ -70,7 +61,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  		struct gpu_left * left = &fLeft[fLeftCount++];
  
  		left->memory = b->memory;
-@@ -538,13 +555,18 @@
+@@ -538,13 +555,18 @@ RedwoodGPUUserClient::freeBuffer(struct gpu_buffer * b)
  			if (said++ < 8) {
  				IOLog("RedwoodGPU: the GPU is not done with what it was given: a buffer of %llu bytes stays its own\n", b->size);
  			}
@@ -90,7 +81,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  		if (b->memory != NULL) {
  			b->memory->release();
  		}
-@@ -686,6 +708,8 @@
+@@ -686,6 +708,8 @@ RedwoodGPUUserClient::newBuffer(IOMemoryDescriptor * memory, uint64_t from, uint
  	b->seen = false;
  	b->fence = 0;
  	b->surface = NULL;
@@ -99,7 +90,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  	fBufferCount++;
  	fBufferBytes += size;
  	return b;
-@@ -897,7 +921,68 @@
+@@ -897,6 +921,67 @@ RedwoodGPUUserClient::surfaceBuffer(struct redwood_surface * request)
  	return kIOReturnSuccess;
  }
  
@@ -112,7 +103,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
 + * program drops its own lines (Turnip's vkInvalidateMappedMemoryRanges, or CPU_PREP). Never kept
 + * for another buffer; only the task that opened the connection.
 + */
- IOReturn
++IOReturn
 +RedwoodGPUUserClient::hostBuffer(struct redwood_userptr * request)
 +{
 +	bool readOnly = (request->flags & kUserptrReadOnly) != 0;
@@ -164,11 +155,10 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
 +	return kIOReturnSuccess;
 +}
 +
-+IOReturn
+ IOReturn
  RedwoodGPUUserClient::gemInfo(struct msm_gem_info * request)
  {
- 	struct gpu_buffer * b;
-@@ -1009,8 +1094,8 @@
+@@ -1009,8 +1094,8 @@ RedwoodGPUUserClient::submit(struct msm_gem_submit * request)
  			}
  			b->seed = seed;
  			b->pushed = began;
@@ -179,7 +169,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  		}
  		redwood_gpu_to_memory(b->kernel, b->size);
  		gGPUStat.flushed += b->size;
-@@ -1166,7 +1251,9 @@
+@@ -1166,7 +1251,9 @@ RedwoodGPUUserClient::clientMemoryForType(UInt32 type, IOOptionBits * options, I
  
  	IOLockLock(gGPULock);
  	b = buffer(type);
@@ -190,7 +180,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  		b->memory->retain();
  		b->seen = true;
  		*memory = b->memory;
-@@ -1195,6 +1282,7 @@
+@@ -1195,6 +1282,7 @@ RedwoodGPUUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
  		struct redwood_surface surface;
  		struct redwood_show show;
  		struct redwood_worked worked;
@@ -198,7 +188,7 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  	} r;
  	size_t size = args->structureInputSize;
  	struct gpu_buffer * b;
-@@ -1292,6 +1380,9 @@
+@@ -1292,6 +1380,9 @@ RedwoodGPUUserClient::externalMethod(uint32_t selector, IOExternalMethodArgument
  	case kRedwoodSurface:
  		ret = surfaceBuffer(&r.surface);
  		break;
@@ -208,9 +198,11 @@ MetalPluginClassName), which Metal.framework's device registration reads. Off by
  	case kRedwoodShow:
  		ret = show(&r.show);
  		break;
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 8409f1b..443db92 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -429,9 +429,23 @@
+@@ -429,9 +429,23 @@ AppleCLCD::start(IOService *provider)
  	IOAcceleratorES *accel = accelOn ? OSTypeAlloc(IOAcceleratorES) : NULL;
  	if (accel != NULL && accel->init()) {
  		accel->setName("sgx");

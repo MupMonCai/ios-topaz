@@ -1,24 +1,8 @@
-Display and input: brightness race fixed, 90 Hz, vsync from the panel, faster touch reads.
-
-all30 came up dark (lit only during the power-button fade): CoreBrightness's "0.00 nits" on
-IOMFBBrightnessLevel landed after AppleARMBacklight's level (all29 had the opposite order).
-While AppleARMBacklight is published that property no longer sets the panel.
-
-90 Hz (user): the k7_38_0c_0a panel's one DT timing is 90 frames a second (2432 lines), 60 being
-the same clocks with a long vertical front porch. setupRate() measures what INTF_1 sends
-(frame/line counters), and with sweetfb_rate (default 90; 0 = leave it) cuts a long porch back in
-INTF_1 and DSI0's VIDEO_MODE_TOTAL, re-measures, and restores the old timing if it is off. iOS is
-told the measured rate (TimingElements), and the vsync is armed for the panel's next frame start
-from the line counter instead of a free-running 16.7 ms timer.
-
-Input delay (user): the touch loop slept 10 ms a pass. Now the IRQ line is looked at every 1 ms
-(read at once when low, else every 8 ms) and the chip is read every 4 ms while a finger is down;
-sweettouchpoll=10 is the old pace. SweetFramebuffer logs the time from a new finger to the next
-swap (first 40).
-
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 03ce4ab..1a2b944 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -408,12 +408,18 @@
+@@ -408,12 +408,18 @@ touch_checksum(const uint8_t *buf, unsigned len)
  	return (sum & 0xffffu) == touch_be16(buf + len - 2);
  }
  
@@ -37,7 +21,7 @@ swap (first 40).
  			if (!(st.active & bit) || x[id] != st.x[id] || y[id] != st.y[id]) {
  				sweet_hid_touch((int)id, 1, x[id], y[id]);
  				st.s_down++;
-@@ -2445,12 +2451,22 @@
+@@ -2445,12 +2451,22 @@ touch_thread(void *arg, wait_result_t result)
  	}
  	st.kind = goodix ? TOUCH_GOODIX : TOUCH_FTS;
  	st.stage = "polling";
@@ -64,7 +48,7 @@ swap (first 40).
  			printf("SPES TOUCH: frames=%u errors=%u down=%u up=%u last=%d,%d active=%#x\n",
  			    st.s_frames, st.s_errs, st.s_down, st.s_up,
  			    st.s_lastx, st.s_lasty, st.active);
-@@ -2463,10 +2479,18 @@
+@@ -2463,10 +2479,18 @@ touch_thread(void *arg, wait_result_t result)
  			    st.s_raw[3], st.s_raw[4], st.s_raw[5], st.s_raw[6], st.s_raw[7],
  			    st.s_raw[8], st.s_raw[9], st.s_raw[10], st.s_raw[11]);
  		}
@@ -87,7 +71,7 @@ swap (first 40).
  			int err = st.kind == TOUCH_GOODIX ? touch_goodix() : touch_focaltech();
  			if (err) {
  				st.s_errs++;
-@@ -2481,7 +2505,7 @@
+@@ -2481,7 +2505,7 @@ touch_thread(void *arg, wait_result_t result)
  				errors = 0;
  			}
  		}
@@ -96,9 +80,11 @@ swap (first 40).
  	}
  	touch_report(0, st.x, st.y);
  out:
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index f9b478d..9f90bda 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -52,6 +52,24 @@
+@@ -52,6 +52,24 @@ extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
  #define SWEET_SSPP_SRC_YSTRIDE0 0x24
  #define SWEET_CTL_FLUSH         0x18
  #define SWEET_CTL_FLUSH_VIG0    0x20001 /* VIG0 + CTL: latched at the next vsync */
@@ -123,7 +109,7 @@ swap (first 40).
  
  #if defined(SWEET)
  #include <IOKit/IOService.h>
-@@ -115,6 +133,14 @@
+@@ -115,6 +133,14 @@ class AppleCLCD : public IOMobileFramebuffer {
  	uint64_t            fVsyncCount;
  
  	static void vsyncFired(OSObject *owner, IOTimerEventSource *sender);
@@ -138,7 +124,7 @@ swap (first 40).
  
  public:
  	uint64_t      fPhys;
-@@ -375,7 +401,9 @@
+@@ -375,7 +401,9 @@ AppleCLCD::start(IOService *provider)
  		return false;
  	}
  	thread_deallocate(presenterThread);
@@ -149,7 +135,7 @@ swap (first 40).
  
  	publishModes();
  	setProperty(kIOUserClientClassKey, "IOMobileFramebufferUserClient");
-@@ -416,6 +444,7 @@
+@@ -416,6 +444,7 @@ AppleCLCD::start(IOService *provider)
  		if (!bl->startBacklight()) {
  			IOLog("SWEET BL: setup failed\n");
  		} else {
@@ -157,7 +143,7 @@ swap (first 40).
  			IOLog("SWEET BL: AppleARMBacklight published (sweetbacklight=2)\n");
  		}
  	}
-@@ -549,7 +578,7 @@
+@@ -549,7 +578,7 @@ AppleCLCD::publishModes(void)
  	OSDictionary *color = OSDictionary::withCapacity(8);
  	OSArray *timings = OSArray::withCapacity(1);
  	OSArray *colors = OSArray::withCapacity(1);
@@ -166,7 +152,7 @@ swap (first 40).
  
  	if (timing != NULL && horizontal != NULL && vertical != NULL && color != NULL && timings != NULL && colors != NULL) {
  		sweet_set_number(color, "ID", SWEET_FB_COLOR_ID);
-@@ -579,7 +608,7 @@
+@@ -579,7 +608,7 @@ AppleCLCD::publishModes(void)
  		timings->setObject(timing);
  		setProperty("TimingElements", timings);
  		setProperty("ColorElements", colors);
@@ -175,7 +161,7 @@ swap (first 40).
  	}
  	OSSafeReleaseNULL(timings);
  	OSSafeReleaseNULL(colors);
-@@ -615,7 +644,7 @@
+@@ -615,7 +644,7 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  			fb->fPresentReady = fb->fDirty;
  			IOLockWakeup(fb->fLock, &fb->fPresentReady, true);
  			IOLockUnlock(fb->fLock);
@@ -184,7 +170,7 @@ swap (first 40).
  			return;
  		}
  		if (fb->fDirect && fb->fScanPhys != fb->fBootSrc) {
-@@ -642,7 +671,7 @@
+@@ -642,7 +671,7 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  			}
  		}
  		IOLockUnlock(fb->fLock);
@@ -193,7 +179,7 @@ swap (first 40).
  		return;
  	}
  	if (fb->fDirty && (count % fb->fFlushTicks) == 0) {
-@@ -650,10 +679,148 @@
+@@ -650,9 +679,147 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  		IOLockWakeup(fb->fLock, &fb->fPresentReady, true);
  	}
  	IOLockUnlock(fb->fLock);
@@ -225,8 +211,8 @@ swap (first 40).
 +		next = fNextVsync;
 +	}
 +	sender->wakeAtTime(next);
- }
- 
++}
++
 +uint32_t
 +AppleCLCD::measureRate(uint32_t vtotal)
 +{
@@ -260,7 +246,7 @@ swap (first 40).
 + * then measured; anything but about that rate puts the old length back. The panel's own
 + * "dispparam-bc-90hz" brightness compensation is not sent (only a colour shade, per its name).
 + */
- void
++void
 +AppleCLCD::setupRate(void)
 +{
 +	uint32_t want = 90;
@@ -333,17 +319,16 @@ swap (first 40).
 +	nanoseconds_to_absolutetime(1000000000000ull / mhz, &fFrameAbs);
 +	fLineAbs = fFrameAbs / vtotal;
 +	IOLog("SWEET FB: rate: vsync at the panel's frame start, %u Hz\n", fRateHz);
-+}
-+
+ }
+ 
 +/* Touch -> frame: when the touch thread saw the latest new finger (bsd/dev/sweet_touch.c), 0 once logged. */
 +extern "C" volatile uint64_t sweet_touch_down_at;
 +static uint32_t sweet_touch_latency_logged;
 +
-+void
+ void
  AppleCLCD::addClient(IOMobileFramebufferUserClient *client)
  {
- 	IOLockLock(fLock);
-@@ -696,6 +863,16 @@
+@@ -696,6 +863,16 @@ static uint64_t sweet_fb_swap_count;
  void
  AppleCLCD::swap(const uint8_t *rec)
  {
@@ -360,14 +345,14 @@ swap (first 40).
  	AbsoluteTime deadline;
  	clock_interval_to_deadline(1000, kMillisecondScale, &deadline);
  	IOLockLock(fLock);
-@@ -1110,8 +1287,18 @@
+@@ -1110,7 +1287,17 @@ AppleCLCD::setProperties(OSObject *properties)
  	level = level > 0x7ff ? 0x7ff : (level < 1 ? 1 : level);
  	static uint32_t asked;
  	if (asked++ < 12) {
 -		IOLog("SWEET FB: brightness %llu.%02llu nits -> level %#llx\n", v >> 16, ((v & 0xffff) * 100) >> 16, level);
 +		IOLog("SWEET FB: brightness %llu.%02llu nits -> level %#llx%s\n", v >> 16, ((v & 0xffff) * 100) >> 16, level,
 +		    fBacklightService ? ": ignored (AppleARMBacklight sets the level)" : "");
- 	}
++	}
 +	/*
 +	 * With AppleARMBacklight the slider and fades come through IODisplayParameters; CoreBrightness
 +	 * still writes "0.00 nits" here once at start. Whichever came last won: all29 ended bright
@@ -376,7 +361,6 @@ swap (first 40).
 +	 */
 +	if (fBacklightService) {
 +		return kIOReturnSuccess;
-+	}
+ 	}
  	IOLockLock(fLock);
  	fPanelLevel = (uint32_t)level;
- 	bool off = fPowerOff;

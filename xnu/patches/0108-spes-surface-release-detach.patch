@@ -1,8 +1,8 @@
-Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage, SM6225).
-
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index e9d03fb..0f2c3b0 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
-@@ -437,8 +437,10 @@
+@@ -437,8 +437,10 @@ public:
  	IOMemoryMap  *data;
  	IOMemoryMap  *state;
  	uint32_t      count;
@@ -14,7 +14,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	void free() APPLE_KEXT_OVERRIDE;
  };
  
-@@ -450,7 +452,9 @@
+@@ -450,7 +452,9 @@ SweetSurfaceRef::free()
  	OSSafeReleaseNULL(data);
  	OSSafeReleaseNULL(state);
  	if (surface != NULL) {
@@ -25,7 +25,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  		surface->release();
  		surface = NULL;
  	}
-@@ -485,8 +489,9 @@
+@@ -485,8 +489,9 @@ class IOSurfaceRootUserClient : public IOUserClient {
  	task_t   fTask;
  	IOLock  *fLock;
  	OSArray *fRefs;
@@ -36,7 +36,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	IOReturn addRef(SweetSurface *s, SweetSurfaceRef **refOut, bool *existing);
  	IOReturn returnSurface(SweetSurface *s, IOExternalMethodArguments *args);
  	IOReturn create(IOExternalMethodArguments *args);
-@@ -506,6 +511,7 @@
+@@ -506,6 +511,7 @@ public:
  	IOReturn trapUseCount(void *id, void *category, void *, void *, void *, void *);
  	IOReturn trapLock(void *id, void *options, void *seedOut, void *, void *, void *);
  	IOReturn trapUnlock(void *id, void *options, void *seedOut, void *, void *, void *);
@@ -44,7 +44,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	IOReturn trapRelease(void *id, void *, void *, void *, void *, void *);
  };
  
-@@ -535,13 +541,15 @@
+@@ -535,13 +541,15 @@ IOSurfaceRootUserClient::initWithTask(task_t owningTask, void *securityID, UInt3
  	fTask = owningTask;
  	fLock = IOLockAlloc();
  	fRefs = OSArray::withCapacity(16);
@@ -61,7 +61,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	if (fLock != NULL) {
  		IOLockFree(fLock);
  		fLock = NULL;
-@@ -554,6 +562,7 @@
+@@ -554,6 +562,7 @@ IOSurfaceRootUserClient::clientClose(void)
  {
  	IOLockLock(fLock);
  	fRefs->flushCollection();
@@ -69,7 +69,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	IOLockUnlock(fLock);
  	terminate();
  	return kIOReturnSuccess;
-@@ -561,11 +570,11 @@
+@@ -561,11 +570,11 @@ IOSurfaceRootUserClient::clientClose(void)
  
  /* Lock held. */
  SweetSurfaceRef *
@@ -83,7 +83,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  			if (index != NULL) {
  				*index = i;
  			}
-@@ -1278,6 +1287,18 @@
+@@ -1278,6 +1287,18 @@ IOSurfaceRootUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
  		return kIOReturnSuccess;
  	}
  	default:
@@ -102,12 +102,10 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  		/* Notifications, ownership, timestamps...: accept and ignore. */
  		for (uint32_t i = 0; i < args->scalarOutputCount; i++) {
  			args->scalarOutput[i] = 0;
-@@ -1351,6 +1372,24 @@
- 	    !((uintptr_t)options & kIOSurfaceLockReadOnly));
- 	s->release();
+@@ -1353,14 +1374,47 @@ IOSurfaceRootUserClient::trapUnlock(void *id, void *options, void *seedOut,
  	return ret;
-+}
-+
+ }
+ 
 +/*
 + * IOSurfaceClientRelease calls trap 4 under its cache lock and trap 5 after it, for ONE
 + * release (Topaz 0135/0136). Releasing at both dropped two references per release and
@@ -124,10 +122,10 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
 +	}
 +	IOLockUnlock(fLock);
 +	return kIOReturnSuccess;
- }
- 
++}
++
  IOReturn
-@@ -1358,9 +1397,24 @@
+ IOSurfaceRootUserClient::trapRelease(void *id, void *, void *, void *, void *, void *)
  {
  	unsigned int index;
  	IOLockLock(fLock);
@@ -154,7 +152,7 @@ Ported from MakrSas/ios-topaz 0131, 0135, 0136, 0137 (same SweetSurface lineage,
  	}
  	IOLockUnlock(fLock);
  	return ref != NULL ? kIOReturnSuccess : kIOReturnNotFound;
-@@ -1371,7 +1425,7 @@
+@@ -1371,7 +1425,7 @@ static IOExternalTrap sweet_surface_traps[] = {
  	[kSweetSurfaceTrapDecrementUse]  = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapUseCount },
  	[kSweetSurfaceTrapLock]          = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapLock },
  	[kSweetSurfaceTrapUnlock]        = { NULL, (IOTrap) & IOSurfaceRootUserClient::trapUnlock },

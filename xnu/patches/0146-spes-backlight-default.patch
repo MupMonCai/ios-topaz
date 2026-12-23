@@ -1,11 +1,8 @@
-AppleARMBacklight on by default (sweetbacklight=0 leaves it out).
-
-all25: backboardd drives it (brightness 216 ... 173 as the slider moves), the panel follows and the
-UI stays fast.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 36c875f..8cdfd05 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -395,7 +395,8 @@
+@@ -395,7 +395,8 @@ AppleCLCD::start(IOService *provider)
  		}
  	}
  	OSSafeReleaseNULL(accel);

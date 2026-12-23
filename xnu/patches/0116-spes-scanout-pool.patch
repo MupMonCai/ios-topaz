@@ -1,38 +1,47 @@
-Direct scanout actually engages: screen surfaces from a fixed scanout pool below 4 GiB
-(0x90000000, unused RAM on spes) instead of contiguous kernel RAM below 4 GiB, which spes
-never has (no frame had been shown directly). Black display-off frame from the pool too.
-
---- a/iokit/Kernel/arm/SweetSurface.h
-+++ b/iokit/Kernel/arm/SweetSurface.h
-@@ -46,6 +46,7 @@
- 	uint32_t                  purgeable;    /* IOSurfaceSetPurgeable state */
- 	uint32_t                  drawn;        /* the GPU's last submission naming the pixels (0: none; RedwoodGPU.cpp) */
- 	uint64_t                  scanoutPhys;  /* contiguous below 4 GiB: the MDP can scan it directly (0: no) */
-+	int                       scanoutSlot;  /* its slot of the scanout pool, or -1 */
- 
- 	bool init() APPLE_KEXT_OVERRIDE { return OSObject::init(); }
- 	void free() APPLE_KEXT_OVERRIDE;
-@@ -68,6 +69,17 @@
- /* Send right for the surface in task (IOSurfaceLookupFromMachPort). */
- mach_port_name_t sweet_surface_port_in_task(SweetSurface *surface, task_t task);
- 
-+/*
-+ * Scanout pool: RAM below 4 GiB that XNU does not use on spes (all of XNU's RAM is above 4 GiB,
-+ * and the display pipe's source address is 32 bits). Live DT: 0x80000000-0xc0000000 is RAM with
-+ * no reservation; the shim's load area ends near 0x86000000, SpesModem's pool is at 0xe0000000.
-+ * Slots 0..10 hold screen-sized surfaces, slot 11 the framebuffer's black frame.
-+ */
-+#define SWEET_SCANOUT_BASE      0x90000000ull
-+#define SWEET_SCANOUT_SLOT      0x01000000ull   /* 16 MB, a 1125x2436 BGRA surface fits */
-+#define SWEET_SCANOUT_SLOTS     12
-+#define SWEET_SCANOUT_BLACK     11
-+
- /* Screen size (logical) whose BGRA surfaces get contiguous memory for direct scanout; 0 = off. */
- void sweet_scanout_set_geometry(uint32_t width, uint32_t height);
- 
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 0be6166..06e8a4c 100644
+--- a/iokit/Kernel/arm/SweetFramebuffer.cpp
++++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
+@@ -146,7 +146,7 @@ public:
+ 	uint64_t      fScanPhys;      /* what VIG0 fetches now */
+ 	SweetSurface *fScanned[2];    /* the surface on screen and the one before (the MDP may still read it) */
+ 	uint32_t      fDirectFrames, fCopiedFrames;
+-	IOBufferMemoryDescriptor *fBlack;       /* a black panel frame in contiguous RAM: display off is a flip */
++	IOMemoryMap  *fBlack;           /* a black panel frame in the scanout pool: display off is a flip */
+ 	uint64_t      fBlackPhys;
+ 	void          scanFrom(uint64_t pa, uint32_t stride, SweetSurface *s);
+ 	bool          directPresent(const uint8_t *rec, SweetSurface **surfaces);
+@@ -262,18 +262,14 @@ AppleCLCD::start(IOService *provider)
+ 			 * Display off used to blacken panel memory with the processor while the pipe scanned
+ 			 * it: the dark visibly crept down the screen. A ready black frame is shown instead.
+ 			 */
+-			fBlack = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task,
+-			    kIODirectionInOut | kIOMemoryPhysicallyContiguous, (uint64_t)fRowBytes * fHeight,
+-			    0x00000000fffff000ull);
+-			IOByteCount run = 0;
+-			fBlackPhys = fBlack != NULL ? fBlack->getPhysicalSegment(0, &run, kIOMemoryMapperNone) : 0;
+-			if (fBlack != NULL && (fBlackPhys == 0 || run < (uint64_t)fRowBytes * fHeight ||
+-			    fBlackPhys + (uint64_t)fRowBytes * fHeight > (1ull << 32))) {
+-				OSSafeReleaseNULL(fBlack);
+-				fBlackPhys = 0;
+-			}
++			uint64_t black = SWEET_SCANOUT_BASE + (uint64_t)SWEET_SCANOUT_BLACK * SWEET_SCANOUT_SLOT;
++			IOMemoryDescriptor *md = (uint64_t)fRowBytes * fHeight <= SWEET_SCANOUT_SLOT ?
++			    IOMemoryDescriptor::withPhysicalAddress(black, (uint64_t)fRowBytes * fHeight, kIODirectionInOut) : NULL;
++			fBlack = md != NULL ? md->map(kIOMapWriteCombineCache) : NULL;
++			OSSafeReleaseNULL(md);
++			fBlackPhys = fBlack != NULL ? black : 0;
+ 			if (fBlack != NULL) {
+-				uintptr_t va = (uintptr_t)fBlack->getBytesNoCopy();
++				uintptr_t va = (uintptr_t)fBlack->getVirtualAddress();
+ 				bzero((void *)va, (size_t)fRowBytes * fHeight);
+ 				for (uintptr_t line = va & ~(uintptr_t)63; line < va + (uint64_t)fRowBytes * fHeight; line += 64) {
+ 					__asm__ volatile ("dc cvac, %0" : : "r" (line));
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index f7b72b4..3d6be3f 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
-@@ -86,13 +86,36 @@
+@@ -86,13 +86,36 @@ static uint64_t      sweet_surface_wired;       /* bytes of buffer surfaces */
  
  /*
   * Direct MDP scanout (Topaz 0092/0093, same SM6225 display controller): screen-sized BGRA
@@ -74,7 +83,7 @@ never has (no frame had been shown directly). Black display-off frame from the p
  
  void
  sweet_scanout_set_geometry(uint32_t width, uint32_t height)
-@@ -128,8 +151,8 @@
+@@ -128,8 +151,8 @@ SweetSurface::free()
  	if (OSDynamicCast(IOBufferMemoryDescriptor, memory) != NULL) {
  		OSAddAtomic64(-(SInt64)allocSize, (volatile SInt64 *)&sweet_surface_wired);
  	}
@@ -85,7 +94,7 @@ never has (no frame had been shown directly). Black display-off frame from the p
  	}
  	OSSafeReleaseNULL(kernelMap);
  	OSSafeReleaseNULL(values);
-@@ -304,6 +327,7 @@
+@@ -304,6 +327,7 @@ sweet_surface_alloc(void)
  		return NULL;
  	}
  	s->externalBase = 0;
@@ -93,7 +102,7 @@ never has (no frame had been shown directly). Black display-off frame from the p
  	s->state = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task,
  	    kIODirectionInOut | kIOMemoryKernelUserShared, page_size, page_size);
  	if (s->state == NULL) {
-@@ -854,42 +878,47 @@
+@@ -854,42 +878,47 @@ IOSurfaceRootUserClient::create(IOExternalMethodArguments *args)
  		    s->width, s->height, s->allocSize, ret);
  	} else if (ret == kIOReturnSuccess) {
  		IOBufferMemoryDescriptor *mem = NULL;
@@ -169,40 +178,33 @@ never has (no frame had been shown directly). Black display-off frame from the p
  			s->memory = mem;
  			s->mapCache = kIOMapDefaultCache;
  			if (!sweet_surface_publish(s)) {
---- a/iokit/Kernel/arm/SweetFramebuffer.cpp
-+++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -146,7 +146,7 @@
- 	uint64_t      fScanPhys;      /* what VIG0 fetches now */
- 	SweetSurface *fScanned[2];    /* the surface on screen and the one before (the MDP may still read it) */
- 	uint32_t      fDirectFrames, fCopiedFrames;
--	IOBufferMemoryDescriptor *fBlack;       /* a black panel frame in contiguous RAM: display off is a flip */
-+	IOMemoryMap  *fBlack;           /* a black panel frame in the scanout pool: display off is a flip */
- 	uint64_t      fBlackPhys;
- 	void          scanFrom(uint64_t pa, uint32_t stride, SweetSurface *s);
- 	bool          directPresent(const uint8_t *rec, SweetSurface **surfaces);
-@@ -262,18 +262,14 @@
- 			 * Display off used to blacken panel memory with the processor while the pipe scanned
- 			 * it: the dark visibly crept down the screen. A ready black frame is shown instead.
- 			 */
--			fBlack = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(kernel_task,
--			    kIODirectionInOut | kIOMemoryPhysicallyContiguous, (uint64_t)fRowBytes * fHeight,
--			    0x00000000fffff000ull);
--			IOByteCount run = 0;
--			fBlackPhys = fBlack != NULL ? fBlack->getPhysicalSegment(0, &run, kIOMemoryMapperNone) : 0;
--			if (fBlack != NULL && (fBlackPhys == 0 || run < (uint64_t)fRowBytes * fHeight ||
--			    fBlackPhys + (uint64_t)fRowBytes * fHeight > (1ull << 32))) {
--				OSSafeReleaseNULL(fBlack);
--				fBlackPhys = 0;
--			}
-+			uint64_t black = SWEET_SCANOUT_BASE + (uint64_t)SWEET_SCANOUT_BLACK * SWEET_SCANOUT_SLOT;
-+			IOMemoryDescriptor *md = (uint64_t)fRowBytes * fHeight <= SWEET_SCANOUT_SLOT ?
-+			    IOMemoryDescriptor::withPhysicalAddress(black, (uint64_t)fRowBytes * fHeight, kIODirectionInOut) : NULL;
-+			fBlack = md != NULL ? md->map(kIOMapWriteCombineCache) : NULL;
-+			OSSafeReleaseNULL(md);
-+			fBlackPhys = fBlack != NULL ? black : 0;
- 			if (fBlack != NULL) {
--				uintptr_t va = (uintptr_t)fBlack->getBytesNoCopy();
-+				uintptr_t va = (uintptr_t)fBlack->getVirtualAddress();
- 				bzero((void *)va, (size_t)fRowBytes * fHeight);
- 				for (uintptr_t line = va & ~(uintptr_t)63; line < va + (uint64_t)fRowBytes * fHeight; line += 64) {
- 					__asm__ volatile ("dc cvac, %0" : : "r" (line));
+diff --git a/iokit/Kernel/arm/SweetSurface.h b/iokit/Kernel/arm/SweetSurface.h
+index 3432f52..8225088 100644
+--- a/iokit/Kernel/arm/SweetSurface.h
++++ b/iokit/Kernel/arm/SweetSurface.h
+@@ -46,6 +46,7 @@ public:
+ 	uint32_t                  purgeable;    /* IOSurfaceSetPurgeable state */
+ 	uint32_t                  drawn;        /* the GPU's last submission naming the pixels (0: none; RedwoodGPU.cpp) */
+ 	uint64_t                  scanoutPhys;  /* contiguous below 4 GiB: the MDP can scan it directly (0: no) */
++	int                       scanoutSlot;  /* its slot of the scanout pool, or -1 */
+ 
+ 	bool init() APPLE_KEXT_OVERRIDE { return OSObject::init(); }
+ 	void free() APPLE_KEXT_OVERRIDE;
+@@ -68,6 +69,17 @@ SweetSurface *sweet_surface_create_physical(uint64_t phys, uint32_t width,
+ /* Send right for the surface in task (IOSurfaceLookupFromMachPort). */
+ mach_port_name_t sweet_surface_port_in_task(SweetSurface *surface, task_t task);
+ 
++/*
++ * Scanout pool: RAM below 4 GiB that XNU does not use on spes (all of XNU's RAM is above 4 GiB,
++ * and the display pipe's source address is 32 bits). Live DT: 0x80000000-0xc0000000 is RAM with
++ * no reservation; the shim's load area ends near 0x86000000, SpesModem's pool is at 0xe0000000.
++ * Slots 0..10 hold screen-sized surfaces, slot 11 the framebuffer's black frame.
++ */
++#define SWEET_SCANOUT_BASE      0x90000000ull
++#define SWEET_SCANOUT_SLOT      0x01000000ull   /* 16 MB, a 1125x2436 BGRA surface fits */
++#define SWEET_SCANOUT_SLOTS     12
++#define SWEET_SCANOUT_BLACK     11
++
+ /* Screen size (logical) whose BGRA surfaces get contiguous memory for direct scanout; 0 = off. */
+ void sweet_scanout_set_geometry(uint32_t width, uint32_t height);
+ 

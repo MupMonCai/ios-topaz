@@ -1,14 +1,5 @@
---- a/iokit/Kernel/arm/SweetSurface.h
-+++ b/iokit/Kernel/arm/SweetSurface.h
-@@ -35,6 +35,8 @@
- 	uint32_t cacheMode, planeCount, parentID;
- 	struct sweet_surface_plane planes[SWEET_SURFACE_MAX_PLANES];
- 
-+	task_t                    externalTask; /* owner of the wrapped address, retained */
-+	uint32_t                  externalDelta; /* page prefix excluded from owner base */
- 	uint64_t                  externalBase; /* pixels wrapped from a client (sel 6), or 0 */
- 	IOMemoryDescriptor       *memory;       /* pixels (buffer, physical or wrapped) */
- 	IOOptionBits              mapCache;     /* cache mode for user mappings */
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index 3eb01fa..e9d03fb 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
 @@ -26,6 +26,7 @@
@@ -19,7 +10,7 @@
  
  #if defined(SWEET)
  #include <IOKit/IOService.h>
-@@ -97,6 +98,7 @@
+@@ -97,6 +98,7 @@ SweetSurface::free()
  		memory->complete();     /* wired by wrapClientImage */
  	}
  	OSSafeReleaseNULL(memory);
@@ -27,7 +18,7 @@
  	OSSafeReleaseNULL(state);
  	OSObject::free();
  }
-@@ -411,7 +413,14 @@
+@@ -411,7 +413,14 @@ sweet_surface_layout(SweetSurface *s, OSDictionary *props)
  	if (alloc < end) {
  		alloc = end;
  	}
@@ -43,7 +34,7 @@
  	if (alloc == 0 || alloc > SWEET_SURFACE_MAX_ALLOC) {
  		return kIOReturnNoMemory;
  	}
-@@ -605,11 +614,11 @@
+@@ -605,11 +614,11 @@ IOSurfaceRootUserClient::addRef(SweetSurface *s, SweetSurfaceRef **refOut, bool
  	 * A wrapped client image is already mapped at s->externalBase in this
  	 * task: map only the state page, and report the caller's own pointer.
  	 */
@@ -58,7 +49,7 @@
  		ref->release();
  		return kIOReturnVMError;
  	}
-@@ -653,7 +662,7 @@
+@@ -653,7 +662,7 @@ static void
  sweet_surface_fill_result(SweetSurface *s, SweetSurfaceRef *ref, uint8_t *out)
  {
  	bzero(out, SWEET_SURFACE_RESULT_SIZE);
@@ -67,7 +58,7 @@
  	put64(out, 0x08, ref->state->getAddress());
  	put64(out, 0x10, ref->state->getAddress() + SWEET_SURFACE_TIMESTAMPS);
  	put32(out, 0x18, s->id);
-@@ -661,7 +670,7 @@
+@@ -661,7 +670,7 @@ sweet_surface_fill_result(SweetSurface *s, SweetSurfaceRef *ref, uint8_t *out)
  	put32(out, 0x20, s->width);
  	put32(out, 0x24, s->height);
  	put32(out, 0x28, s->bytesPerRow);
@@ -76,7 +67,7 @@
  	put32(out, 0x30, s->pixelFormat);
  	put32(out, 0x34, s->allocSize);
  	put32(out, 0x38, s->planeCount);
-@@ -769,8 +778,33 @@
+@@ -769,8 +778,33 @@ IOSurfaceRootUserClient::create(IOExternalMethodArguments *args)
  		return kIOReturnNoMemory;
  	}
  	s->parentID = args->scalarInputCount > 0 ? (uint32_t)args->scalarInput[0] : 0;
@@ -112,7 +103,7 @@
  		IOBufferMemoryDescriptor *mem = NULL;
  		if ((uint64_t)OSAddAtomic64(s->allocSize, (volatile SInt64 *)&sweet_surface_wired) +
  		    s->allocSize <= SWEET_SURFACE_WIRED_MAX) {
-@@ -916,6 +950,9 @@
+@@ -916,6 +950,9 @@ IOSurfaceRootUserClient::wrapClientImage(IOExternalMethodArguments *args)
  	if (wrapped != NULL) {
  		s->memory = wrapped;
  		s->externalBase = base;
@@ -122,3 +113,16 @@
  		s->offset = (uint32_t)lead;
  		IOLog("SWEET SURF: wrap base %llx mapped (%u bytes)\n",
  		    (unsigned long long)base, s->allocSize);
+diff --git a/iokit/Kernel/arm/SweetSurface.h b/iokit/Kernel/arm/SweetSurface.h
+index 36de73f..127d499 100644
+--- a/iokit/Kernel/arm/SweetSurface.h
++++ b/iokit/Kernel/arm/SweetSurface.h
+@@ -35,6 +35,8 @@ public:
+ 	uint32_t cacheMode, planeCount, parentID;
+ 	struct sweet_surface_plane planes[SWEET_SURFACE_MAX_PLANES];
+ 
++	task_t                    externalTask; /* owner of the wrapped address, retained */
++	uint32_t                  externalDelta; /* page prefix excluded from owner base */
+ 	uint64_t                  externalBase; /* pixels wrapped from a client (sel 6), or 0 */
+ 	IOMemoryDescriptor       *memory;       /* pixels (buffer, physical or wrapped) */
+ 	IOOptionBits              mapCache;     /* cache mode for user mappings */

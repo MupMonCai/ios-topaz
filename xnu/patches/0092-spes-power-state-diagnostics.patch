@@ -1,6 +1,8 @@
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 489ed26..f04981a 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -596,6 +596,43 @@
+@@ -596,6 +596,43 @@ touch_se_init(void)
  	return true;
  }
  
@@ -44,7 +46,7 @@
  static void
  touch_thread(void *arg, wait_result_t result)
  {
-@@ -609,6 +646,7 @@
+@@ -609,6 +646,7 @@ touch_thread(void *arg, wait_result_t result)
  	(void)PE_parse_boot_argn("sweettouchdelay", &delay_s, sizeof(delay_s));
  	printf("SWEET TOUCH: starting in %u s\n", delay_s);
  	touch_wait(delay_s * 1000u);
@@ -52,7 +54,7 @@
  	st.stage = "map";
  	printf("SWEET TOUCH: mapping GCC/TLMM/SE2\n");
  	st.gcc = ml_io_map(TOUCH_GCC_PA, 0x80000);
-@@ -643,6 +681,16 @@
+@@ -643,6 +681,16 @@ touch_thread(void *arg, wait_result_t result)
  	touch_wait(20);
  	touch_gpio(TOUCH_PIN_RESET, 0, 3, 3, true, true);
  	touch_wait(250);

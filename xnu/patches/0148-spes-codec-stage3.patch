@@ -1,30 +1,8 @@
-Sound stage 3 (spescodec=3): a stream into the codec, amplifiers off.
-
-As HackiOS redwood_sound.c sound=2 over APR on spes's path: SID 0x1C1 passes addresses through
-(SpesModem smmu_identity, now exported), a 64 KB tone buffer from the pool below 4 GiB is mapped
-by ASM (msw 1), the codec DMA port RX_CDC_DMA_RX_1 0xb032 configured and started, an ADM device
-path and an ASM stream run a 1 kHz tone for 3 s, with Topaz's SoundWire data ports and the
-WCD937x AUX PA on; the DSP's write-done events are counted, then everything is closed.
-
---- a/iokit/Kernel/arm/SpesModem.cpp
-+++ b/iokit/Kernel/arm/SpesModem.cpp
-@@ -6312,6 +6312,13 @@
- 	return pool_alloc(size, pa);
- }
- 
-+/* The audio DMA stream (SID 0x1C1) passes addresses through, as WLAN's does (SpesAudio stage 3). */
-+extern "C" bool
-+spes_smmu_identity(uint32_t sid, uint32_t mask, const char *name)
-+{
-+	return smmu_identity(sid, mask, name);
-+}
-+
- /*
-  * A file of the firmware partition by its path ("image/adsp.mdt"): size, or -1. From fw_all,
-  * the whole partition's files with their extents (fw_files holds only the modem's own).
+diff --git a/iokit/Kernel/arm/SpesAudio.cpp b/iokit/Kernel/arm/SpesAudio.cpp
+index f940ab0..63c5a5b 100644
 --- a/iokit/Kernel/arm/SpesAudio.cpp
 +++ b/iokit/Kernel/arm/SpesAudio.cpp
-@@ -38,6 +38,7 @@
+@@ -38,6 +38,7 @@ extern "C" int64_t  spes_part_fw_size(const char *path);
  extern "C" bool     spes_part_fw_read(const char *path, uint64_t off, void *dst, uint64_t n);
  extern "C" int      spes_rpm_kvp(uint32_t set, uint32_t type, uint32_t id, uint32_t key, uint32_t value);
  extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
@@ -32,7 +10,7 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
  
  #define ADSP_PID            2                   /* SMEM host / SMP2P / GLINK remote pid */
  #define ADSP_PAS_ID         1
-@@ -1240,6 +1241,17 @@
+@@ -1240,6 +1241,17 @@ gpr_poll(void)
  
  static uint32_t codec_votes, codec_clocks, codec_fails;
  
@@ -50,25 +28,25 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
  struct apr_hdr {
  	uint16_t field, size;
  	uint8_t  from_service, from_domain;
-@@ -1254,8 +1266,17 @@
+@@ -1253,8 +1265,17 @@ static uint32_t apr_token = 0x100, apr_state = 0xFFFFFFFFu, apr_asks, apr_rxn;
+ static unsigned apr_last_ask;
  static bool apr_versions_asked;
  
- static void
++static void
 +apr_send_to(uint8_t service, uint16_t port, uint32_t token, uint32_t opcode, const void *payload, uint32_t len);
 +
-+static void
+ static void
  apr_send(uint8_t service, uint32_t opcode, const void *payload, uint32_t len)
- {
++{
 +	apr_send_to(service, 0, apr_token++, opcode, payload, len);
 +}
 +
 +static void
 +apr_send_to(uint8_t service, uint16_t port, uint32_t token, uint32_t opcode, const void *payload, uint32_t len)
-+{
+ {
  	uint8_t buf[sizeof(struct apr_hdr) + 256];
  	struct apr_hdr *h = (struct apr_hdr *)buf;
- 
-@@ -1269,7 +1290,8 @@
+@@ -1269,7 +1290,8 @@ apr_send(uint8_t service, uint32_t opcode, const void *payload, uint32_t len)
  	h->from_domain = APR_DOMAIN_APPS;
  	h->to_service = service;
  	h->to_domain = APR_DOMAIN_ADSP;
@@ -78,7 +56,7 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
  	h->opcode = opcode;
  	if (len != 0) {
  		memcpy(buf + sizeof(struct apr_hdr), payload, len);
-@@ -1304,6 +1326,34 @@
+@@ -1304,6 +1326,34 @@ apr_rx(const uint8_t *data, uint32_t len)
  		apr_state = w[0];
  		return;
  	}
@@ -113,12 +91,10 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
  	if (h.opcode == AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST) {
  		codec_votes++;
  		LOG("t=%u.%03u codec: LPASS core HW vote given, handle %u", T, w[0]);
-@@ -1487,6 +1537,173 @@
- 	LOG("t=%u.%03u codec: stage 2 done, SWR irq after rx %08x va %08x, slaves rx %08x va %08x, rx2 vol %02x",
- 	    T, cdc_r(CDC_RX_SWR + 0x200), cdc_r(CDC_VA_SWR + 0x200), cdc_r(CDC_RX_SWR + 0x1090),
+@@ -1489,6 +1539,173 @@ cdc_stage2(void)
  	    cdc_r(CDC_VA_SWR + 0x1090), cdc_r(CDC_RX_MACRO + 0x514) & 0xFF);
-+}
-+
+ }
+ 
 +/*
 + * Stage 3 (spescodec=3): a stream into the codec, the amplifiers still off (silent). As HackiOS's
 + * redwood_sound.c sound=2 over APR, on spes's own path: the audio DMA stream SID 0x1C1 passes
@@ -284,10 +260,12 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
 +		s3_call("port stopped", APR_SVC_AFE, 0, 0x000100e6u, stop, sizeof(stop), 0x000100e6u);
 +	}
 +	s3_call("buffer unmapped", APR_SVC_ASM, 0, 0x00010d94u, &handle, sizeof(handle), 0x00010d94u);
- }
- 
++}
++
  static void
-@@ -1588,6 +1805,9 @@
+ cdc_vote(uint32_t block, const char *client)
+ {
+@@ -1588,6 +1805,9 @@ codec_poll(void)
  	    cdc_r(CDC_VA_SWR + 0x1090), cdc_r(CDC_RX_SWR + 0x538), cdc_r(CDC_VA_SWR + 0x538));
  	if (wanted >= 2 && cdc_r(CDC_VA_SWR + 0x1090) != 0) {
  		cdc_stage2();
@@ -297,3 +275,21 @@ WCD937x AUX PA on; the DSP's write-done events are counted, then everything is c
  	}
  	cdc_step = 3;
  }
+diff --git a/iokit/Kernel/arm/SpesModem.cpp b/iokit/Kernel/arm/SpesModem.cpp
+index 615a7c5..8244c11 100644
+--- a/iokit/Kernel/arm/SpesModem.cpp
++++ b/iokit/Kernel/arm/SpesModem.cpp
+@@ -6312,6 +6312,13 @@ spes_pool_alloc(uint64_t size, uint64_t *pa)
+ 	return pool_alloc(size, pa);
+ }
+ 
++/* The audio DMA stream (SID 0x1C1) passes addresses through, as WLAN's does (SpesAudio stage 3). */
++extern "C" bool
++spes_smmu_identity(uint32_t sid, uint32_t mask, const char *name)
++{
++	return smmu_identity(sid, mask, name);
++}
++
+ /*
+  * A file of the firmware partition by its path ("image/adsp.mdt"): size, or -1. From fw_all,
+  * the whole partition's files with their extents (fw_files holds only the modem's own).

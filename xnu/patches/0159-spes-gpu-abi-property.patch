@@ -1,12 +1,8 @@
-RedwoodGPU publishes NegroniGPUABI, so Turnip's drm layer uses host import (0x49).
-
-all35 (m2vtest): "host import of ...: not a noted IOSurface, and no USERPTR (kernel without
-0232)", then metal2vulkan "no-copy buffer: Unsupported HostMemory": negroni_drm.c sends 0x49 only
-when the service's NegroniGPUABI text names "userptr". Our kernel has 0x49 since 0156.
-
+diff --git a/iokit/Kernel/arm/RedwoodGPU.cpp b/iokit/Kernel/arm/RedwoodGPU.cpp
+index e6ca021..23eaa07 100644
 --- a/iokit/Kernel/arm/RedwoodGPU.cpp
 +++ b/iokit/Kernel/arm/RedwoodGPU.cpp
-@@ -365,6 +365,12 @@
+@@ -365,6 +365,12 @@ RedwoodGPU::start(IOService * provider)
  		return false;
  	}
  	setProperty(kIOUserClientClassKey, "RedwoodGPUUserClient");

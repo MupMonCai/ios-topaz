@@ -1,6 +1,8 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 9d948e9..2ffc63d 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -54,6 +54,7 @@
+@@ -54,6 +54,7 @@ extern "C" void spes_modem_init(void);  /* iokit/Kernel/arm/SpesModem.cpp (boot-
  #include <IOKit/system.h>
  #include <pexpert/pexpert.h>
  #include <kern/clock.h>
@@ -8,7 +10,7 @@
  #include <mach/mach_time.h>
  #include <sys/proc.h>
  
-@@ -118,6 +119,10 @@
+@@ -118,6 +119,10 @@ public:
  	uint32_t      fSwapID;
  	bool          fConsolePaused;
  	uint8_t       fPending[SWEET_FB_SWAP_REC_SIZE];     /* latest swap, not yet shown */
@@ -19,7 +21,7 @@
  	bool          fDirty;
  	uint32_t      fFlushTicks;    /* vsync ticks between panel copies */
  	bool          fPowerOff;      /* RequestPowerChange(0) */
-@@ -128,7 +133,7 @@
+@@ -128,7 +133,7 @@ public:
  	void addClient(IOMobileFramebufferUserClient *client);
  	void removeClient(IOMobileFramebufferUserClient *client);
  	void swap(const uint8_t *rec);
@@ -28,7 +30,7 @@
  };
  
  /* Adapted from ios-topaz 0138: avoid QuartzCore's 30-second service wait.
-@@ -210,6 +215,12 @@
+@@ -210,6 +215,12 @@ AppleCLCD::start(IOService *provider)
  	uint32_t hz = 10;
  	PE_parse_boot_argn("sweetfb_hz", &hz, sizeof(hz));
  	fFlushTicks = (hz == 0 || hz >= 60) ? 1 : 60 / hz;
@@ -41,7 +43,7 @@
  	fVsync->setTimeoutUS(SWEET_FB_VSYNC_US);
  
  	setProperty(kIOUserClientClassKey, "IOMobileFramebufferUserClient");
-@@ -258,8 +269,8 @@
+@@ -258,8 +269,8 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  		if (step <= 6) {
  			fb->fFadeStep = step + 1;
  		}
@@ -52,7 +54,7 @@
  		if (step <= 6) {
  			for (uint32_t y = 0; y < fb->fHeight; y++) {
  				volatile uint32_t *row = (volatile uint32_t *)(fb->fPixels + (uint64_t)y * fb->fRowBytes);
-@@ -268,31 +279,15 @@
+@@ -268,31 +279,15 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  				}
  			}
  		}
@@ -88,7 +90,7 @@
  	sender->setTimeoutUS(SWEET_FB_VSYNC_US);
  }
  
-@@ -333,42 +328,73 @@
+@@ -333,42 +328,73 @@ static uint64_t sweet_fb_swap_count;
   * shows the latest frame every fFlushTicks ticks (boot-arg sweetfb_hz,
   * default 10 Hz).
   */
@@ -113,23 +115,33 @@
 -	while (fDirty) {
 -		uint64_t ns;
 -
+-		IOLockUnlock(fLock);
+-		absolutetime_to_nanoseconds(mach_absolute_time() - began, &ns);
+-		if (ns >= NSEC_PER_SEC) {
+-			IOLog("SWEET FB: swap %u waited 1 s for the last frame; it is replaced\n", get32(rec, 0x50));
+-			IOLockLock(fLock);
+-			break;
 +	while (fDirty && !fPowerOff) {
 +		if (IOLockSleepDeadline(fLock, &fDirty, deadline, THREAD_UNINT) == THREAD_TIMED_OUT && fDirty) {
 +			IOLog("SWEET FB: new swap %u dropped: presenter busy\n", get32(rec, 0x50));
 +			IOLockUnlock(fLock);
 +			return;
-+		}
-+	}
+ 		}
+-		delay_for_interval(200, NSEC_PER_USEC);
+-		IOLockLock(fLock);
+ 	}
 +	if (fPowerOff) { IOLockUnlock(fLock); return; }
-+	memcpy(fPending, rec, SWEET_FB_SWAP_REC_SIZE);
+ 	memcpy(fPending, rec, SWEET_FB_SWAP_REC_SIZE);
 +	for (unsigned i = 0; i < SWEET_FB_LAYERS; i++) {
 +		fPendingSurfaces[i] = sweet_surface_copy(get32(rec, 0x54 + 4 * i));
 +	}
 +	fSwapID = get32(rec, 0x50);
-+	fDirty = true;
+ 	fDirty = true;
 +	fMissed = 0;
 +	sweet_fb_swap_count++;
-+	IOLockUnlock(fLock);
+ 	IOLockUnlock(fLock);
+-	if ((++sweet_fb_swap_count % 1000) == 0) {
+-		IOLog("SWEET FB: %llu swaps\n", sweet_fb_swap_count);
 +}
 +
 +void
@@ -152,22 +164,9 @@
 +		memcpy(rec, fPending, sizeof(rec));
 +		memcpy(surfaces, fPendingSurfaces, sizeof(surfaces));
 +		bool off = fPowerOff;
- 		IOLockUnlock(fLock);
--		absolutetime_to_nanoseconds(mach_absolute_time() - began, &ns);
--		if (ns >= NSEC_PER_SEC) {
--			IOLog("SWEET FB: swap %u waited 1 s for the last frame; it is replaced\n", get32(rec, 0x50));
--			IOLockLock(fLock);
--			break;
--		}
--		delay_for_interval(200, NSEC_PER_USEC);
++		IOLockUnlock(fLock);
 +		bool shown = off || present(rec, surfaces);
- 		IOLockLock(fLock);
--	}
--	memcpy(fPending, rec, SWEET_FB_SWAP_REC_SIZE);
--	fDirty = true;
--	IOLockUnlock(fLock);
--	if ((++sweet_fb_swap_count % 1000) == 0) {
--		IOLog("SWEET FB: %llu swaps\n", sweet_fb_swap_count);
++		IOLockLock(fLock);
 +		if (shown || fPowerOff || ++fMissed >= 10) {
 +			/* No other swap can replace these pointers while fDirty is set. */
 +			for (unsigned i = 0; i < SWEET_FB_LAYERS; i++) {
@@ -188,7 +187,7 @@
  {
  	uint32_t mask = get32(rec, 0x104);
  	bool ready = true;
-@@ -394,7 +420,7 @@
+@@ -394,7 +420,7 @@ AppleCLCD::present(const uint8_t *rec)
  		if (!(mask & (1u << layer)) || id == 0) {
  			continue;
  		}
@@ -197,7 +196,7 @@
  		if (s == NULL) {
  			continue;
  		}
-@@ -406,11 +432,13 @@
+@@ -406,11 +432,13 @@ AppleCLCD::present(const uint8_t *rec)
  			    id, s->drawn, redwood_gpu_last(), redwood_gpu_completed(), rptr, tail);
  			ready = false;
  		}
@@ -212,7 +211,7 @@
  
  	for (uint32_t layer = 0; layer < SWEET_FB_LAYERS; layer++) {
  		uint32_t id = get32(rec, 0x54 + 4 * layer);
-@@ -423,7 +451,7 @@
+@@ -423,7 +451,7 @@ AppleCLCD::present(const uint8_t *rec)
  		if (!(mask & (1u << layer)) || id == 0) {
  			continue;
  		}
@@ -221,7 +220,7 @@
  		if (sweet_fb_swaps_logged < 16) {
  			sweet_fb_swaps_logged++;
  			IOLog("SWEET FB: swap %u layer %u surface %u %ux%u fmt 0x%x bpr %u a %d,%d %ux%u b %d,%d %dx%d\n",
-@@ -432,7 +460,6 @@
+@@ -432,7 +460,6 @@ AppleCLCD::present(const uint8_t *rec)
  			    get32(a, 12), dx, dy, w, h);
  		}
  		if (s == NULL || s == fSurface) {
@@ -229,13 +228,12 @@
  			continue;
  		}
  		uintptr_t src = s->kernelAddress();
-@@ -485,8 +512,8 @@
+@@ -485,8 +512,8 @@ AppleCLCD::present(const uint8_t *rec)
  				    (size_t)w * 4);
  			}
  		}
 -		s->release();
--	}
-+	}
+ 	}
 +	IOLockUnlock(fLock);
  	return true;
  }

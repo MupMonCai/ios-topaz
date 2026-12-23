@@ -1,14 +1,8 @@
-Brightness: AppleARMBacklight as ios-sailfish 0168 has it (sweetbacklight=2).
-
-CoreBrightness takes the backlight-control service that conforms to AppleARMBacklight, reads
-IODisplayParameters brightness {min, max, value} and sets {brightness, FadePeriod,
-backlight-level}. Our earlier service had another class and nits keys and backboardd stalled
-(all13bl, all14bl). 0..255 maps onto the panel's DCS 0x51 1..0x7ff, faded every 16 ms on its
-own work loop, and becomes the level the lock fade starts from.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index c2032d1..36c875f 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -182,20 +182,37 @@
+@@ -182,20 +182,37 @@ class IOAcceleratorES : public IOService {
  OSDefineMetaClassAndStructors(IOAcceleratorES, IOService);
  
  /*
@@ -55,7 +49,7 @@ own work loop, and becomes the level the lock fade starts from.
  
  OSDefineMetaClassAndStructors(AppleCLCD, IOMobileFramebuffer);
  
-@@ -380,19 +397,13 @@
+@@ -380,19 +397,13 @@ AppleCLCD::start(IOService *provider)
  	OSSafeReleaseNULL(accel);
  	int backlight = 0;
  	(void)PE_parse_boot_argn("sweetbacklight", &backlight, sizeof(backlight));
@@ -81,16 +75,13 @@ own work loop, and becomes the level the lock fade starts from.
  		}
  	}
  	OSSafeReleaseNULL(bl);
-@@ -401,50 +412,104 @@
+@@ -401,50 +412,104 @@ AppleCLCD::start(IOService *provider)
  	return true;
  }
  
--IOReturn
--SweetBacklight::setProperties(OSObject *properties)
 +void
 +AppleARMBacklight::publish(uint32_t level)
- {
--	static uint32_t logged;
++{
 +	OSDictionary *b = OSDictionary::withCapacity(3);
 +	OSDictionary *p = OSDictionary::withCapacity(1);
 +	if (b != NULL && p != NULL) {
@@ -152,9 +143,11 @@ own work loop, and becomes the level the lock fade starts from.
 +	}
 +}
 +
-+IOReturn
+ IOReturn
+-SweetBacklight::setProperties(OSObject *properties)
 +AppleARMBacklight::setProperties(OSObject *properties)
-+{
+ {
+-	static uint32_t logged;
  	OSDictionary *d = OSDynamicCast(OSDictionary, properties);
 -	if (d == NULL || fFB == NULL) {
 +	if (d == NULL) {
@@ -170,11 +163,7 @@ own work loop, and becomes the level the lock fade starts from.
  		proc_selfname(name, sizeof(name));
 -		IOLog("SWEET FB: backlight set by %s: %.200s\n", name, ser != NULL && d->serialize(ser) ? ser->text() : "?");
 -		OSSafeReleaseNULL(ser);
-+		OSNumber *l = OSDynamicCast(OSNumber, d->getObject("backlight-level"));
-+		IOLog("SWEET BL: %s sets %u keys: brightness %d FadePeriod %d backlight-level %d\n", name,
-+		    d->getCount(), b ? (int)b->unsigned32BitValue() : -1, f ? (int)f->unsigned32BitValue() : -1,
-+		    l ? (int)l->unsigned32BitValue() : -1);
- 	}
+-	}
 -	/* A number under a key about nits or brightness, or a { value = n } under one. */
 -	OSNumber *n = NULL;
 -	OSCollectionIterator *it = OSCollectionIterator::withCollection(d);
@@ -189,7 +178,11 @@ own work loop, and becomes the level the lock fade starts from.
 -		if (n == NULL && OSDynamicCast(OSDictionary, v) != NULL) {
 -			n = OSDynamicCast(OSNumber, ((OSDictionary *)v)->getObject("value"));
 -		}
--	}
++		OSNumber *l = OSDynamicCast(OSNumber, d->getObject("backlight-level"));
++		IOLog("SWEET BL: %s sets %u keys: brightness %d FadePeriod %d backlight-level %d\n", name,
++		    d->getCount(), b ? (int)b->unsigned32BitValue() : -1, f ? (int)f->unsigned32BitValue() : -1,
++		    l ? (int)l->unsigned32BitValue() : -1);
+ 	}
 -	OSSafeReleaseNULL(it);
 -	if (n == NULL) {
 +	if (b == NULL) {

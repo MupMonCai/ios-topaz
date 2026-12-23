@@ -1,10 +1,8 @@
-en0 + Apple80211 for wifid over the SpesModem radio: MakrSas/ios-topaz 0900 (from HackiOS
-darwin-redwood), glue renamed spes_sta.c onto the spes_wlan_* API; AKS key wrap/unwrap for
-keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
-
+diff --git a/bsd/conf/files b/bsd/conf/files
+index e2c479c..e538031 100644
 --- a/bsd/conf/files
 +++ b/bsd/conf/files
-@@ -105,6 +105,10 @@
+@@ -106,6 +106,10 @@ bsd/dev/random/randomdev.c		standard
  
  bsd/dev/memdev.c			standard
  bsd/dev/sweet_ufs.c			standard
@@ -15,135 +13,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
  bsd/dev/sweet_sample.c			standard
  bsd/dev/sweet_keys.c			standard
  bsd/dev/sweet_touch.c			standard
---- a/iokit/conf/files.arm64
-+++ b/iokit/conf/files.arm64
-@@ -11,6 +11,8 @@
- 
- iokit/Kernel/arm/SweetCPU.cpp                                    optional iokitcpp
- iokit/Kernel/arm/SpesModem.cpp                                   optional iokitcpp
-+iokit/Kernel/arm/RedwoodWLAN.cpp optional iokitcpp
-+iokit/Kernel/arm/MiniIONetworkStack.cpp optional iokitcpp
- iokit/Kernel/arm/SweetEntitlements.cpp                           optional iokitcpp
- iokit/Kernel/arm/SweetKeyStore.cpp                               optional iokitcpp
- iokit/Kernel/arm/SweetWatchdog.cpp                               optional iokitcpp
---- a/iokit/Kernel/arm/SweetKeyStore.cpp
-+++ b/iokit/Kernel/arm/SweetKeyStore.cpp
-@@ -227,6 +227,49 @@
- 		args->scalarOutputCount = 0;
- 		ret = sweet_aks_device_state(args);
- 		break;
-+	/*
-+	 * (from HackiOS) kAKSWrapKey / kAKSUnwrapKey: securityd wraps each keychain item's key with
-+	 * its protection class before storing it. No SEP, no secret: a mark, the class and the key
-+	 * mixed with a fixed pattern, 8 bytes longer like AES key wrap. Without them no keychain item
-+	 * (wifid's network passwords among them) could be stored.
-+	 */
-+	case kAKSWrapKey: {
-+		uint8_t wrapped[8 + 64];
-+		size_t len = args->structureInputSize;
-+		if (args->structureInput == NULL || len == 0 || len > 64 || in_scalars < 2) {
-+			ret = kIOReturnBadArgument;
-+			break;
-+		}
-+		memcpy(wrapped, "HKwr", 4);
-+		wrapped[4] = (uint8_t)args->scalarInput[1];
-+		wrapped[5] = wrapped[6] = wrapped[7] = 0;
-+		memcpy(wrapped + 8, args->structureInput, len);
-+		for (size_t i = 0; i < len; i++) {
-+			wrapped[8 + i] ^= (uint8_t)(0x5a + 37 * i);
-+		}
-+		if (out_scalars >= 1) {
-+			args->scalarOutput[0] = args->scalarInput[1];
-+			args->scalarOutputCount = 1;
-+		}
-+		ret = sweet_aks_struct_out(args, wrapped, (uint32_t)(8 + len));
-+		break;
-+	}
-+	case kAKSUnwrapKey: {
-+		uint8_t key[64];
-+		const uint8_t *w = (const uint8_t *)args->structureInput;
-+		size_t len = args->structureInputSize;
-+		if (w == NULL || len <= 8 || len > 8 + sizeof(key) || memcmp(w, "HKwr", 4) != 0) {
-+			ret = kIOReturnBadArgument;
-+			break;
-+		}
-+		memcpy(key, w + 8, len - 8);
-+		for (size_t i = 0; i < len - 8; i++) {
-+			key[i] ^= (uint8_t)(0x5a + 37 * i);
-+		}
-+		args->scalarOutputCount = 0;
-+		ret = sweet_aks_struct_out(args, key, (uint32_t)(len - 8));
-+		break;
-+	}
- 	default:
- 		ret = kIOReturnUnsupported;
- 		break;
---- a/iokit/Kernel/arm/SpesModem.cpp
-+++ b/iokit/Kernel/arm/SpesModem.cpp
-@@ -4088,7 +4088,45 @@
- 	5745, 5765, 5785, 5805, 5825,
- };
- #define NFREQ ((uint32_t)(sizeof(scan_freqs) / sizeof(scan_freqs[0])))
--static const uint8_t our_mac[6] = { 0x02, 0x54, 0x4F, 0x50, 0x41, 0x5A };   /* locally administered */
-+/*
-+ * Locally administered unicast MAC. Boot-arg wlan_mac=XX:XX:XX:XX:XX:XX (the image builder
-+ * derives a stable one per phone from its serial number); without it, the old fixed address,
-+ * the same on every phone ("TOPAZ").
-+ */
-+static uint8_t our_mac[6] = { 0x02, 0x54, 0x4F, 0x50, 0x41, 0x5A };
-+
-+static void
-+spes_wlan_mac_from_bootarg(void)
-+{
-+	char arg[32] = { 0 };
-+	uint8_t mac[6];
-+	if (!PE_parse_boot_argn("wlan_mac", arg, sizeof(arg))) {
-+		return;
-+	}
-+	for (int i = 0; i < 6; i++) {
-+		uint32_t v = 0;
-+		for (int j = 0; j < 2; j++) {
-+			char c = arg[i * 3 + j];
-+			uint32_t d = (c >= '0' && c <= '9') ? (uint32_t)(c - '0') : (c >= 'a' && c <= 'f') ? (uint32_t)(c - 'a' + 10) :
-+			    (c >= 'A' && c <= 'F') ? (uint32_t)(c - 'A' + 10) : 16;
-+			if (d > 15) {
-+				LOG("wlan_mac %s: not XX:XX:XX:XX:XX:XX, fixed address kept", arg);
-+				return;
-+			}
-+			v = v * 16 + d;
-+		}
-+		if (i < 5 && arg[i * 3 + 2] != ':') {
-+			LOG("wlan_mac %s: not XX:XX:XX:XX:XX:XX, fixed address kept", arg);
-+			return;
-+		}
-+		mac[i] = (uint8_t)v;
-+	}
-+	if ((mac[0] & 0x03) != 0x02) {
-+		LOG("wlan_mac: not a locally administered unicast address, fixed address kept");
-+		return;
-+	}
-+	memcpy(our_mac, mac, 6);
-+}
- struct bss {
- 	uint8_t bssid[6]; char ssid[33]; uint8_t chan; int8_t rssi; uint16_t seen;
- 	uint8_t raw_ssid[32], raw_ssid_len; uint16_t freq, bintval, capab, ie_len; uint32_t last_ms; uint8_t ie[768];
-@@ -6202,6 +6240,7 @@
- 
- #include "spes_audio_survey.inc"
- 
-+extern "C" void spes_sta_init(void);
- extern "C" void
- spes_modem_init(void)
- {
-@@ -6214,6 +6253,8 @@
- 		return;
- 	}
- 	started = true;
-+	spes_wlan_mac_from_bootarg();
-+	spes_sta_init();                            /* bsd/dev/spes_sta.c: en0 + Apple80211 for wifid (Topaz 0900) */
- 	if (kernel_thread_start(spes_modem_thread, NULL, &thread) == KERN_SUCCESS) {
- 		thread_deallocate(thread);
- 	}
+diff --git a/bsd/dev/redwood_apple80211.c b/bsd/dev/redwood_apple80211.c
+new file mode 100644
+index 0000000..e2674ee
 --- /dev/null
 +++ b/bsd/dev/redwood_apple80211.c
 @@ -0,0 +1,739 @@
@@ -886,6 +758,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	}
 +	return error;
 +}
+diff --git a/bsd/dev/redwood_net.c b/bsd/dev/redwood_net.c
+new file mode 100644
+index 0000000..e7b46fd
 --- /dev/null
 +++ b/bsd/dev/redwood_net.c
 @@ -0,0 +1,376 @@
@@ -1265,6 +1140,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	PE_parse_boot_argn("net_trace", &net_trace, sizeof(net_trace));
 +	PE_parse_boot_argn("net_names", &net_names, sizeof(net_names));
 +}
+diff --git a/bsd/dev/redwood_sta.c b/bsd/dev/redwood_sta.c
+new file mode 100644
+index 0000000..f4e0490
 --- /dev/null
 +++ b/bsd/dev/redwood_sta.c
 @@ -0,0 +1,371 @@
@@ -1639,6 +1517,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	}
 +	return ops != NULL;
 +}
+diff --git a/bsd/dev/spes_sta.c b/bsd/dev/spes_sta.c
+new file mode 100644
+index 0000000..27a8330
 --- /dev/null
 +++ b/bsd/dev/spes_sta.c
 @@ -0,0 +1,226 @@
@@ -1868,6 +1749,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	MiniIONetworkStackStart();              /* configd waits for it before it calls the registry quiet */
 +	spes_wlan_ready_hook = sta_ready;
 +}
+diff --git a/bsd/sys/redwood_input.h b/bsd/sys/redwood_input.h
+new file mode 100644
+index 0000000..a4b5da1
 --- /dev/null
 +++ b/bsd/sys/redwood_input.h
 @@ -0,0 +1,5 @@
@@ -1876,6 +1760,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +#define _SYS_REDWOOD_INPUT_H_
 +#define redwood_wifi_tell(...) printf(__VA_ARGS__)
 +#endif
+diff --git a/bsd/sys/redwood_net.h b/bsd/sys/redwood_net.h
+new file mode 100644
+index 0000000..41550ce
 --- /dev/null
 +++ b/bsd/sys/redwood_net.h
 @@ -0,0 +1,63 @@
@@ -1942,6 +1829,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +#endif /* KERNEL */
 +
 +#endif /* _SYS_REDWOOD_NET_H_ */
+diff --git a/bsd/sys/redwood_sta.h b/bsd/sys/redwood_sta.h
+new file mode 100644
+index 0000000..c5ed067
 --- /dev/null
 +++ b/bsd/sys/redwood_sta.h
 @@ -0,0 +1,122 @@
@@ -2067,6 +1957,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +#endif
 +
 +#endif
+diff --git a/iokit/Kernel/arm/MiniIONetworkStack.cpp b/iokit/Kernel/arm/MiniIONetworkStack.cpp
+new file mode 100644
+index 0000000..081fd35
 --- /dev/null
 +++ b/iokit/Kernel/arm/MiniIONetworkStack.cpp
 @@ -0,0 +1,114 @@
@@ -2184,6 +2077,9 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	}
 +	stack->release();
 +}
+diff --git a/iokit/Kernel/arm/RedwoodWLAN.cpp b/iokit/Kernel/arm/RedwoodWLAN.cpp
+new file mode 100644
+index 0000000..89d8840
 --- /dev/null
 +++ b/iokit/Kernel/arm/RedwoodWLAN.cpp
 @@ -0,0 +1,137 @@
@@ -2324,3 +2220,138 @@ keychain items (wifid passwords); per-phone MAC from boot-arg wlan_mac.
 +	}
 +	controller->release();
 +}
+diff --git a/iokit/Kernel/arm/SpesModem.cpp b/iokit/Kernel/arm/SpesModem.cpp
+index 36c32fc..b5791ec 100644
+--- a/iokit/Kernel/arm/SpesModem.cpp
++++ b/iokit/Kernel/arm/SpesModem.cpp
+@@ -4088,7 +4088,45 @@ static const uint16_t scan_freqs[] = {
+ 	5745, 5765, 5785, 5805, 5825,
+ };
+ #define NFREQ ((uint32_t)(sizeof(scan_freqs) / sizeof(scan_freqs[0])))
+-static const uint8_t our_mac[6] = { 0x02, 0x54, 0x4F, 0x50, 0x41, 0x5A };   /* locally administered */
++/*
++ * Locally administered unicast MAC. Boot-arg wlan_mac=XX:XX:XX:XX:XX:XX (the image builder
++ * derives a stable one per phone from its serial number); without it, the old fixed address,
++ * the same on every phone ("TOPAZ").
++ */
++static uint8_t our_mac[6] = { 0x02, 0x54, 0x4F, 0x50, 0x41, 0x5A };
++
++static void
++spes_wlan_mac_from_bootarg(void)
++{
++	char arg[32] = { 0 };
++	uint8_t mac[6];
++	if (!PE_parse_boot_argn("wlan_mac", arg, sizeof(arg))) {
++		return;
++	}
++	for (int i = 0; i < 6; i++) {
++		uint32_t v = 0;
++		for (int j = 0; j < 2; j++) {
++			char c = arg[i * 3 + j];
++			uint32_t d = (c >= '0' && c <= '9') ? (uint32_t)(c - '0') : (c >= 'a' && c <= 'f') ? (uint32_t)(c - 'a' + 10) :
++			    (c >= 'A' && c <= 'F') ? (uint32_t)(c - 'A' + 10) : 16;
++			if (d > 15) {
++				LOG("wlan_mac %s: not XX:XX:XX:XX:XX:XX, fixed address kept", arg);
++				return;
++			}
++			v = v * 16 + d;
++		}
++		if (i < 5 && arg[i * 3 + 2] != ':') {
++			LOG("wlan_mac %s: not XX:XX:XX:XX:XX:XX, fixed address kept", arg);
++			return;
++		}
++		mac[i] = (uint8_t)v;
++	}
++	if ((mac[0] & 0x03) != 0x02) {
++		LOG("wlan_mac: not a locally administered unicast address, fixed address kept");
++		return;
++	}
++	memcpy(our_mac, mac, 6);
++}
+ struct bss {
+ 	uint8_t bssid[6]; char ssid[33]; uint8_t chan; int8_t rssi; uint16_t seen;
+ 	uint8_t raw_ssid[32], raw_ssid_len; uint16_t freq, bintval, capab, ie_len; uint32_t last_ms; uint8_t ie[768];
+@@ -6202,6 +6240,7 @@ spes_modem_thread(void *arg __unused, wait_result_t wr __unused)
+ 
+ #include "spes_audio_survey.inc"
+ 
++extern "C" void spes_sta_init(void);
+ extern "C" void
+ spes_modem_init(void)
+ {
+@@ -6214,6 +6253,8 @@ spes_modem_init(void)
+ 		return;
+ 	}
+ 	started = true;
++	spes_wlan_mac_from_bootarg();
++	spes_sta_init();                            /* bsd/dev/spes_sta.c: en0 + Apple80211 for wifid (Topaz 0900) */
+ 	if (kernel_thread_start(spes_modem_thread, NULL, &thread) == KERN_SUCCESS) {
+ 		thread_deallocate(thread);
+ 	}
+diff --git a/iokit/Kernel/arm/SweetKeyStore.cpp b/iokit/Kernel/arm/SweetKeyStore.cpp
+index d11fe26..73d9267 100644
+--- a/iokit/Kernel/arm/SweetKeyStore.cpp
++++ b/iokit/Kernel/arm/SweetKeyStore.cpp
+@@ -227,6 +227,49 @@ AppleKeyStoreUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
+ 		args->scalarOutputCount = 0;
+ 		ret = sweet_aks_device_state(args);
+ 		break;
++	/*
++	 * (from HackiOS) kAKSWrapKey / kAKSUnwrapKey: securityd wraps each keychain item's key with
++	 * its protection class before storing it. No SEP, no secret: a mark, the class and the key
++	 * mixed with a fixed pattern, 8 bytes longer like AES key wrap. Without them no keychain item
++	 * (wifid's network passwords among them) could be stored.
++	 */
++	case kAKSWrapKey: {
++		uint8_t wrapped[8 + 64];
++		size_t len = args->structureInputSize;
++		if (args->structureInput == NULL || len == 0 || len > 64 || in_scalars < 2) {
++			ret = kIOReturnBadArgument;
++			break;
++		}
++		memcpy(wrapped, "HKwr", 4);
++		wrapped[4] = (uint8_t)args->scalarInput[1];
++		wrapped[5] = wrapped[6] = wrapped[7] = 0;
++		memcpy(wrapped + 8, args->structureInput, len);
++		for (size_t i = 0; i < len; i++) {
++			wrapped[8 + i] ^= (uint8_t)(0x5a + 37 * i);
++		}
++		if (out_scalars >= 1) {
++			args->scalarOutput[0] = args->scalarInput[1];
++			args->scalarOutputCount = 1;
++		}
++		ret = sweet_aks_struct_out(args, wrapped, (uint32_t)(8 + len));
++		break;
++	}
++	case kAKSUnwrapKey: {
++		uint8_t key[64];
++		const uint8_t *w = (const uint8_t *)args->structureInput;
++		size_t len = args->structureInputSize;
++		if (w == NULL || len <= 8 || len > 8 + sizeof(key) || memcmp(w, "HKwr", 4) != 0) {
++			ret = kIOReturnBadArgument;
++			break;
++		}
++		memcpy(key, w + 8, len - 8);
++		for (size_t i = 0; i < len - 8; i++) {
++			key[i] ^= (uint8_t)(0x5a + 37 * i);
++		}
++		args->scalarOutputCount = 0;
++		ret = sweet_aks_struct_out(args, key, (uint32_t)(len - 8));
++		break;
++	}
+ 	default:
+ 		ret = kIOReturnUnsupported;
+ 		break;
+diff --git a/iokit/conf/files.arm64 b/iokit/conf/files.arm64
+index 70acaac..cf9877d 100644
+--- a/iokit/conf/files.arm64
++++ b/iokit/conf/files.arm64
+@@ -11,6 +11,8 @@ iokit/Kernel/arm/SweetPlatformExpert.cpp                         optional iokitc
+ 
+ iokit/Kernel/arm/SweetCPU.cpp                                    optional iokitcpp
+ iokit/Kernel/arm/SpesModem.cpp                                   optional iokitcpp
++iokit/Kernel/arm/RedwoodWLAN.cpp optional iokitcpp
++iokit/Kernel/arm/MiniIONetworkStack.cpp optional iokitcpp
+ iokit/Kernel/arm/SweetEntitlements.cpp                           optional iokitcpp
+ iokit/Kernel/arm/SweetKeyStore.cpp                               optional iokitcpp
+ iokit/Kernel/arm/SweetWatchdog.cpp                               optional iokitcpp

@@ -1,6 +1,8 @@
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index e69b38d..3de581e 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -1242,7 +1242,25 @@
+@@ -1242,7 +1242,25 @@ spes_glink_rpm_probe(void)
  	/* Step 9: Configure and start GFX RCG clock (CXO 19.2 MHz safe baseline) */
  	printf("SPES GPU: 19. GFX RCG configure (curr cmd=%#x cfg=%#x)\n",
  	    touch_rd(cc, 0x101c), touch_rd(cc, 0x1020));
@@ -27,7 +29,7 @@
  	touch_wr(cc, 0x101c, 3u); /* ROOT_EN=1, UPDATE=1 */
  	bool rcg_ok = false;
  	for (int i = 0; i < 100; ++i) {
-@@ -1256,6 +1274,12 @@
+@@ -1256,6 +1274,12 @@ spes_glink_rpm_probe(void)
  	    rcg_ok, touch_rd(cc, 0x101c), touch_rd(cc, 0x1020));
  
  	if (!rcg_ok) { printf("SPES GPU: RCG update timeout; stopping\n"); return; }

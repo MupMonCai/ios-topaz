@@ -1,16 +1,8 @@
-spesgpu_mhz=600 or 785: the A610 on its own PLL (GPU_CC_PLL0, Zonda) with a CX corner raise.
-
-all40 measured 60-130 ms of GPU time per Metal UI frame at the 0107 clock (GPLL0/2, nominal 300 MHz).
-gpucc-khaje.c: gfx3d runs from GPU_CC_PLL0 out_main (post-divider 2) at 320..1260 MHz with
-vdd_cx rate_max LOW_L1 = 600 MHz, NOMINAL = 785 MHz. This programs PLL0 as clk_zonda_pll_configure +
-clk_zonda_pll_enable (gpu_cc_pll0_config values, L/alpha for VCO = 2 x clock: 600 -> l 62
-alpha 0x8000, 785 -> l 81 alpha 0xc555), waits for LOCK_DET, then selects RCG source 1 divider 1
-(cfg 0x101). Before that, rwcx vlvl goes to 192 (SVS_L1) or 256 (NOM) through spes_rpm_kvp (the
-link is up since step 5). 19/300 are unchanged; images choose with SPES_GPU_MHZ.
-
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 1a2b944..b1cc09c 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -1327,8 +1327,8 @@
+@@ -1327,8 +1327,8 @@ spes_glink_rpm_probe(void)
  	 */
  	uint32_t gpu_mhz = 19, gfx_cfg = 0;
  	(void)PE_parse_boot_argn("spesgpu_mhz", &gpu_mhz, sizeof(gpu_mhz));
@@ -21,11 +13,10 @@ link is up since step 5). 19/300 are unchanged; images choose with SPES_GPU_MHZ.
  		return;
  	}
  	if (gpu_mhz == 300) {
-@@ -1338,6 +1338,49 @@
- 			return;
+@@ -1339,6 +1339,49 @@ spes_glink_rpm_probe(void)
  		}
  		gfx_cfg = 0x503u;
-+	}
+ 	}
 +	if (gpu_mhz == 600 || gpu_mhz == 785) {
 +		/*
 +		 * GPU_CC_PLL0 (Zonda, GPU_CC + 0), as gpucc-khaje.c + clk_zonda_pll_configure/enable: VCO = 2x the
@@ -68,10 +59,11 @@ link is up since step 5). 19/300 are unchanged; images choose with SPES_GPU_MHZ.
 +		printf("SPES GPU: GPU PLL0 locked: VCO %u kHz (l=%u alpha=%#x), CX corner %u\n",
 +		    vco_khz, l, alpha, corner);
 +		gfx_cfg = 0x101u;
- 	}
++	}
  	touch_wr(cc, 0x1020, gfx_cfg);
  	touch_wr(cc, 0x101c, 3u); /* ROOT_EN=1, UPDATE=1 */
-@@ -1358,6 +1401,7 @@
+ 	bool rcg_ok = false;
+@@ -1358,6 +1401,7 @@ spes_glink_rpm_probe(void)
  		return;
  	}
  	printf("SPES GPU: GFX clock selected %s cfg=%#x (not a frequency measurement)\n",

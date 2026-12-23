@@ -1,5 +1,5 @@
-CPU clocks: the cpufreq-hw vote climbs one LUT row every 10 ms instead of jumping.
-
+diff --git a/bsd/dev/spes_cpufreq.c b/bsd/dev/spes_cpufreq.c
+index bb84dd7..789388d 100644
 --- a/bsd/dev/spes_cpufreq.c
 +++ b/bsd/dev/spes_cpufreq.c
 @@ -8,11 +8,13 @@
@@ -17,7 +17,7 @@ CPU clocks: the cpufreq-hw vote climbs one LUT row every 10 ms instead of jumpin
  #include <machine/machine_routines.h>
  #include <pexpert/pexpert.h>
  
-@@ -68,7 +70,10 @@
+@@ -68,7 +70,10 @@ cf_domain(const char *name, vm_offset_t pa)
  	}
  	uint32_t was = cf_rd(b, CF_PERF_STATE);
  	uint32_t was_khz = was < n ? cf_khz(cf_rd(b, CF_LUT + was * CF_LUT_ROW)) : 0;

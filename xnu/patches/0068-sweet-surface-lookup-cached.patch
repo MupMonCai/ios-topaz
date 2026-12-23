@@ -1,6 +1,8 @@
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index 88b1c05..3eb01fa 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
-@@ -416,7 +416,7 @@
+@@ -478,7 +478,7 @@ class IOSurfaceRootUserClient : public IOUserClient {
  	OSArray *fRefs;
  
  	SweetSurfaceRef *findRef(uint32_t id, unsigned int *index);
@@ -9,7 +11,7 @@
  	IOReturn returnSurface(SweetSurface *s, IOExternalMethodArguments *args);
  	IOReturn create(IOExternalMethodArguments *args);
  	IOReturn wrapClientImage(IOExternalMethodArguments *args);
-@@ -505,17 +505,25 @@
+@@ -569,17 +569,25 @@ IOSurfaceRootUserClient::findRef(uint32_t id, unsigned int *index)
  /*
   * Count one more create/lookup of s by this client, mapping it into the
   * task the first time. Takes over the caller's user count on s.
@@ -37,7 +39,7 @@
  		return kIOReturnSuccess;
  	}
  	IOLockUnlock(fLock);
-@@ -637,7 +645,8 @@
+@@ -701,7 +709,8 @@ IOReturn
  IOSurfaceRootUserClient::returnSurface(SweetSurface *s, IOExternalMethodArguments *args)
  {
  	SweetSurfaceRef *ref = NULL;
@@ -47,7 +49,7 @@
  	if (ret != kIOReturnSuccess) {
  		return ret;
  	}
-@@ -646,10 +655,13 @@
+@@ -710,10 +719,13 @@ IOSurfaceRootUserClient::returnSurface(SweetSurface *s, IOExternalMethodArgument
  		ret = kIOReturnNoMemory;
  	} else {
  		sweet_surface_fill_result(s, ref, out);

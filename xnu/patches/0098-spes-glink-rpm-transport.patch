@@ -1020,7 +1020,7 @@ index 0000000..9b12fff
 +};
 +#endif /* _SWEET_SQE_H_ */
 diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
-index 7dd8949..2c09d18 100644
+index 7dd8949..060cea6 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
 @@ -17,6 +17,13 @@
@@ -2594,7 +2594,7 @@ index 7dd8949..2c09d18 100644
  static void
  touch_thread(void *arg, wait_result_t result)
  {
-@@ -704,6 +1997,7 @@ touch_thread(void *arg, wait_result_t result)
+@@ -704,6 +2261,7 @@ touch_thread(void *arg, wait_result_t result)
  		goto out;
  	}
  	spes_gpu_power_probe();

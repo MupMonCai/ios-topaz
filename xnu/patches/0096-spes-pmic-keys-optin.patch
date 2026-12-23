@@ -1,6 +1,8 @@
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+index f2e7e0d..7af567f 100644
 --- a/bsd/dev/sweet_ufs.c
 +++ b/bsd/dev/sweet_ufs.c
-@@ -676,7 +676,11 @@
+@@ -676,7 +676,11 @@ sweet_ufs_init(void)
  	/* PMIC keys need separate spes validation; never start the USB driver. */
  	DTEntry platform;
  	if (SecureDTLookupEntry(NULL, "/spes-platform", &platform) == kSuccess) {

@@ -1,6 +1,8 @@
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 2ffc63d..3c17327 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -123,6 +123,7 @@
+@@ -123,6 +123,7 @@ public:
  	bool          fPresentReady;
  	static void presenterMain(void *owner, wait_result_t result);
  	void presenter();
@@ -8,7 +10,7 @@
  	bool          fDirty;
  	uint32_t      fFlushTicks;    /* vsync ticks between panel copies */
  	bool          fPowerOff;      /* RequestPowerChange(0) */
-@@ -223,6 +224,7 @@
+@@ -223,6 +224,7 @@ AppleCLCD::start(IOService *provider)
  	thread_deallocate(presenterThread);
  	fVsync->setTimeoutUS(SWEET_FB_VSYNC_US);
  
@@ -16,12 +18,10 @@
  	setProperty(kIOUserClientClassKey, "IOMobileFramebufferUserClient");
  	/* For EAGL (HackiOS eagl.c display_waits()): swaps wait for the GPU, so frames need not be finished first. */
  	setProperty("RedwoodWaitsForGPU", kOSBooleanTrue);
-@@ -243,6 +245,69 @@
- 	IOLog("SWEET FB: AppleCLCD %ux%u stride %u at 0x%llx, default surface %u, presented as %ux%u\n",
- 	    fWidth, fHeight, fRowBytes, fPhys, fSurface->id, fLogicalW, fLogicalH);
+@@ -245,6 +247,69 @@ AppleCLCD::start(IOService *provider)
  	return true;
-+}
-+
+ }
+ 
 +/* Mode ABI adapted from Topaz 0948 / HackiOS publishModes(). */
 +#define SWEET_FB_TIMING_ID      1
 +#define SWEET_FB_COLOR_ID       1
@@ -83,10 +83,12 @@
 +	OSSafeReleaseNULL(horizontal);
 +	OSSafeReleaseNULL(vertical);
 +	OSSafeReleaseNULL(color);
- }
- 
++}
++
  void
-@@ -631,6 +696,23 @@
+ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
+ {
+@@ -631,6 +696,23 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
  		out[0] = 1;
  		outCount = 1;
  		break;

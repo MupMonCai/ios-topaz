@@ -1,10 +1,8 @@
-Amplifier probe: a reset pin that reads 0 on every tile takes its neighbours' tile.
-
-all19: GPIO 32, 33, 36 read only on 0xd00000; GPIO35 read 0 everywhere (its real config).
-
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+index 3d2f8ba..000a916 100644
 --- a/bsd/dev/spes_amp.c
 +++ b/bsd/dev/spes_amp.c
-@@ -119,15 +119,37 @@
+@@ -119,14 +119,36 @@ amp_reset_tile(uint32_t pin)
  	}
  	printf("SPES AMP: GPIO%u cfg on tiles 0x500000/0x900000/0xd00000: %#x %#x %#x -> %s\n", pin,
  	    seen[0], seen[1], seen[2], hits == 1 ? "one tile, driven" : "ambiguous, left alone");
@@ -35,12 +33,11 @@ all19: GPIO 32, 33, 36 read only on 0xd00000; GPIO35 read 0 everywhere (its real
 +			} else if (on > 1) {
 +				clash = true;
 +			}
- 		}
++		}
 +		if (owner != 0 && !clash) {
 +			printf("SPES AMP: GPIO%u taken to be on %#x with its neighbours\n", pin, owner);
 +			found = owner;
 +			hits = 1;
-+		}
+ 		}
  	}
  	return hits == 1 ? ml_io_map(found + pin * 0x1000u, 0x1000u) : 0;
- }

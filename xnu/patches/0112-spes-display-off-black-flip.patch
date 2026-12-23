@@ -1,9 +1,8 @@
-Display off flips the scanout to a ready black frame instead of blackening panel memory
-with the processor while it is scanned (the dark crept down the screen).
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 8e4f8b4..0be6166 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -146,6 +146,8 @@
+@@ -146,6 +146,8 @@ public:
  	uint64_t      fScanPhys;      /* what VIG0 fetches now */
  	SweetSurface *fScanned[2];    /* the surface on screen and the one before (the MDP may still read it) */
  	uint32_t      fDirectFrames, fCopiedFrames;
@@ -12,7 +11,7 @@ with the processor while it is scanned (the dark crept down the screen).
  	void          scanFrom(uint64_t pa, uint32_t stride, SweetSurface *s);
  	bool          directPresent(const uint8_t *rec, SweetSurface **surfaces);
  	/*
-@@ -256,6 +258,28 @@
+@@ -256,6 +258,28 @@ AppleCLCD::start(IOService *provider)
  		    fBootSrc, fBootStride, fPhys, fRowBytes, fDirect ? "on" : "off");
  		if (fDirect) {
  			sweet_scanout_set_geometry(fLogicalW, fLogicalH);
@@ -41,7 +40,7 @@ with the processor while it is scanned (the dark crept down the screen).
  		}
  	}
  	{
-@@ -404,6 +428,16 @@
+@@ -404,6 +428,16 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  		client->notify(SWEET_FB_NOTIFY_VSYNC, values, 6);
  	}
  	if (fb->fPowerOff) {

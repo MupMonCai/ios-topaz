@@ -1,33 +1,10 @@
-Codec: only the LPASS audio HW vote (block 4); /dev/console writes of sweetnull processes to the log.
-
-all22: L14 acked, clocks 0x30c/0x30d given, block 4 vote given (handle 23), block 3
-("LPASS_HW_MACRO") refused with status 1, so stage 1 stopped before any register. spes's DT
-has only vote_lpass_audio_hw. And the PosterBoard/pkd jobs now pointed at /dev/console
-(root change) wrote to the muted screen console: cnwrite copies the writes of the processes in
-sweetnull into the persistent log as "|name| text".
-
---- a/bsd/dev/mem.c
-+++ b/bsd/dev/mem.c
-@@ -188,6 +188,14 @@
- 		t = end + 1;
- 	}
- 	return false;
-+}
-+
-+/* The same list for /dev/console (bsd/dev/arm/cons.c cnwrite). */
-+bool sweet_console_tee(char *name, size_t len);
-+bool
-+sweet_console_tee(char *name, size_t len)
-+{
-+	return sweet_null_tee(name, len);
- }
- #endif
- 
+diff --git a/bsd/dev/arm/cons.c b/bsd/dev/arm/cons.c
+index 2db7fcb..1734528 100644
 --- a/bsd/dev/arm/cons.c
 +++ b/bsd/dev/arm/cons.c
-@@ -75,6 +75,28 @@
+@@ -186,6 +186,28 @@ finish:
  int
- cnwrite(__unused dev_t dev, struct uio *uio, int ioflag)
+ cnselect(__unused dev_t dev, int flag, void *wql, struct proc *p)
  {
 +#if defined(ARM64_BOARD_CONFIG_SWEET)
 +	/*
@@ -51,12 +28,33 @@ sweetnull into the persistent log as "|name| text".
 +		return 0;
 +	}
 +#endif
- 	dev = cndev();
- 	return (*cdevsw[major(dev)].d_write)(dev, uio, ioflag);
+ 	int error;
+ 	struct tty *constty = copy_constty();
+ 	if (constty) {
+diff --git a/bsd/dev/mem.c b/bsd/dev/mem.c
+index 291a546..e0766a7 100644
+--- a/bsd/dev/mem.c
++++ b/bsd/dev/mem.c
+@@ -189,6 +189,14 @@ sweet_null_tee(char *name, size_t len)
+ 	}
+ 	return false;
  }
++
++/* The same list for /dev/console (bsd/dev/arm/cons.c cnwrite). */
++bool sweet_console_tee(char *name, size_t len);
++bool
++sweet_console_tee(char *name, size_t len)
++{
++	return sweet_null_tee(name, len);
++}
+ #endif
+ 
+ int
+diff --git a/iokit/Kernel/arm/SpesAudio.cpp b/iokit/Kernel/arm/SpesAudio.cpp
+index 9dd7b88..41c1d81 100644
 --- a/iokit/Kernel/arm/SpesAudio.cpp
 +++ b/iokit/Kernel/arm/SpesAudio.cpp
-@@ -1358,7 +1358,7 @@
+@@ -1358,7 +1358,7 @@ apr_poll(void)
   * macros and both SoundWire masters with the codec coming out of reset (Topaz 0145
   * codec_bringup(), same SM6225 and WCD937x; spes's speaker is on the codec's AUX output too).
   * Topaz asked AudioReach's PRM; spes's DSP speaks APR, so the votes and clocks are asked of the
@@ -65,7 +63,7 @@ sweetnull into the persistent log as "|name| text".
   * 0x30c (TX core) and 0x30d (TX NPL) at 19.2 MHz. An access to a macro without them may hang the
   * bus, so no register is touched unless all four were given. Registers are mapped a 16 KB page
   * at a time: io_map's region is 8 MB (all18 ran out). Stops after logging the SoundWire slaves.
-@@ -1472,7 +1472,10 @@
+@@ -1472,7 +1472,10 @@ codec_poll(void)
  			rpm |= spes_rpm_kvp(set, 0x616F646Cu, 14, 0x6E657773u, 1);
  		}
  		LOG("t=%u.%03u codec: L14 %s", T, rpm == 0 ? "on" : "NOT acked (continuing: may already be on)");
@@ -77,7 +75,7 @@ sweetnull into the persistent log as "|name| text".
  		cdc_vote(4, "LPASS_HW_DCODEC");
  		cdc_clock(0x30c);
  		cdc_clock(0x30d);
-@@ -1481,10 +1484,10 @@
+@@ -1481,10 +1484,10 @@ codec_poll(void)
  		return;
  	}
  	if (cdc_step == 1) {

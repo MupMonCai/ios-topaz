@@ -1,6 +1,8 @@
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+index e1d0d4b..9376ed5 100644
 --- a/iokit/Kernel/IOUserClient.cpp
 +++ b/iokit/Kernel/IOUserClient.cpp
-@@ -2599,7 +2599,62 @@
+@@ -2709,7 +2709,62 @@ is_io_service_match_property_table_bin(
  	return internal_io_service_match_property_table(service, matching, matchingCnt, matches);
  }
  
@@ -64,7 +66,7 @@
  internal_io_service_get_matching_services(
  	mach_port_t main_port,
  	const char * matching,
-@@ -2619,7 +2674,23 @@
+@@ -2729,7 +2784,23 @@ internal_io_service_get_matching_services(
  
  	if ((dict = OSDynamicCast( OSDictionary, obj))) {
  		IOTaskRegistryCompatibilityMatching(current_task(), dict);
@@ -89,7 +91,7 @@
  		kr = kIOReturnSuccess;
  	} else {
  		kr = kIOReturnBadArgument;
-@@ -2704,6 +2775,13 @@
+@@ -2814,6 +2885,13 @@ internal_io_service_get_matching_service(
  		IOTaskRegistryCompatibilityMatching(current_task(), dict);
  		*service = IOService::copyMatchingService( dict );
  		kr = *service ? kIOReturnSuccess : kIOReturnNotFound;
@@ -103,7 +105,7 @@
  	} else {
  		kr = kIOReturnBadArgument;
  	}
-@@ -2807,6 +2885,14 @@
+@@ -2917,6 +2995,14 @@ internal_io_service_add_notification(
  			continue;
  		}
  		IOTaskRegistryCompatibilityMatching(current_task(), dict);
@@ -118,7 +120,7 @@
  
  		if ((sym == gIOPublishNotification)
  		    || (sym == gIOFirstPublishNotification)) {
-@@ -3274,6 +3360,15 @@
+@@ -3384,6 +3470,15 @@ is_io_registry_entry_from_path(
  	}
  
  	entry = IORegistryEntry::fromPath( path );
@@ -134,7 +136,7 @@
  
  	if (!entry && IOTaskRegistryCompatibility(current_task())) {
  		OSDictionary * matching;
-@@ -4083,6 +4178,14 @@
+@@ -4193,6 +4288,14 @@ is_io_registry_entry_get_child_iterator(
  
  	*iterator = IOUserIterator::withIterator(entry->getChildIterator(
  		    IORegistryEntry::getPlane( plane )));
@@ -149,7 +151,7 @@
  
  	return kIOReturnSuccess;
  }
-@@ -4298,6 +4401,15 @@
+@@ -4408,6 +4511,15 @@ is_io_service_open_extended(
  #endif
  		res = service->newUserClient( owningTask, (void *) owningTask,
  		    connect_type, propertiesDict, &client );

@@ -1,21 +1,15 @@
-Sound stage 2 (spescodec=2): stock RX macro registers, WCD937x init and AUX DAC.
-
-all23: stage 1 brought the codec up (SoundWire slaves rx/va 4, ids 01170224/01170223). With
-spescodec=2, and only when the VA bus has its slave, the RX macro gets the stock Android table,
-RX0..2 are muted, the WCD937x is initialised over the VA bus (dev 1) with its RX clocks and AUX
-DAC on and RX2's volume set (Topaz 0145 steps 8-9). Still silent until the stream.
-
+diff --git a/iokit/Kernel/arm/SpesAudio.cpp b/iokit/Kernel/arm/SpesAudio.cpp
+index 41c1d81..f940ab0 100644
 --- a/iokit/Kernel/arm/SpesAudio.cpp
 +++ b/iokit/Kernel/arm/SpesAudio.cpp
-@@ -1420,8 +1420,76 @@
- 	cdc_w(m + 0x04, 2); cdc_w(m + 0x208, 0xFFFFFFFF); cdc_w(m + 0x204, 0x1FDFD); cdc_w(m + 0x210, 0x1FDFD);
+@@ -1421,6 +1421,74 @@ cdc_swr_master_init(uint32_t m)
  	cdc_w(m + 0x04, 3); cdc_w(m + 0x314, 0x80000003);
  }
-+
+ 
 +/* SoundWire command FIFO write: reg | id << 16 | dev << 20 | data << 24 (Topaz swr_wr) */
 +static uint32_t cdc_swr_id;
- 
- static void
++
++static void
 +cdc_swr_wr(uint32_t master, uint32_t dev, uint32_t reg, uint32_t val)
 +{
 +	cdc_swr_id = (cdc_swr_id % 14) + 1;
@@ -80,11 +74,10 @@ DAC on and RX2's volume set (Topaz 0145 steps 8-9). Still silent until the strea
 +	    cdc_r(CDC_VA_SWR + 0x1090), cdc_r(CDC_RX_MACRO + 0x514) & 0xFF);
 +}
 +
-+static void
+ static void
  cdc_vote(uint32_t block, const char *client)
  {
- 	struct { uint32_t block; char client[8]; } __attribute__((packed)) req = { block, { 0 } };
-@@ -1462,7 +1530,7 @@
+@@ -1462,7 +1530,7 @@ codec_poll(void)
  		wanted = 0;
  		(void)PE_parse_boot_argn("spescodec", &wanted, sizeof(wanted));
  	}
@@ -93,7 +86,7 @@ DAC on and RX2's volume set (Topaz 0145 steps 8-9). Still silent until the strea
  		return;
  	}
  	if (cdc_step == 0) {
-@@ -1518,6 +1586,9 @@
+@@ -1518,6 +1586,9 @@ codec_poll(void)
  	IOSleep(300);
  	LOG("t=%u.%03u codec: SoundWire slaves rx %08x va %08x, ids %08x %08x", T, cdc_r(CDC_RX_SWR + 0x1090),
  	    cdc_r(CDC_VA_SWR + 0x1090), cdc_r(CDC_RX_SWR + 0x538), cdc_r(CDC_VA_SWR + 0x538));

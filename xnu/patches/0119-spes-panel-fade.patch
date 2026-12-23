@@ -1,13 +1,8 @@
-Backlight fade on lock and wake, and a brightness log (with sweetpanel=1).
-
-Display off ramps DCS 0x51 from the current level to 1 in 16 steps (~260 ms,
-squared curve) before the black frame and sleep-in; display on ramps from 1
-back to the kept level. The first 12 IOMFBBrightnessLevel requests are
-logged so a boot shows whether the slider reaches the panel.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 06e8a4c..4636376 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -163,6 +163,7 @@
+@@ -163,6 +163,7 @@ public:
  	bool          dsiSend(const uint8_t hdr[4], const uint8_t *payload, uint32_t len);
  	void          setPanelLevel(uint32_t level);
  	void          setPanelOn(bool on);
@@ -15,7 +10,7 @@ logged so a boot shows whether the slider reaches the panel.
  	IOReturn setProperties(OSObject *properties) APPLE_KEXT_OVERRIDE;
  
  	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
-@@ -851,6 +852,23 @@
+@@ -851,6 +852,23 @@ AppleCLCD::setPanelLevel(uint32_t level)
  	}
  }
  
@@ -39,7 +34,7 @@ logged so a boot shows whether the slider reaches the panel.
  /*
   * Panel power as the Linux panel drivers do it (Topaz 0143): off = brightness 0, DCS 0x28
   * display off, 0x10 sleep in; on = 0x11 sleep out, 120 ms, 0x29 display on, brightness back.
-@@ -872,7 +890,7 @@
+@@ -872,7 +890,7 @@ AppleCLCD::setPanelOn(bool on)
  	done &= dsiSend(second, NULL, 0);
  	IOLockUnlock(fDsiLock);
  	if (on) {
@@ -48,7 +43,7 @@ logged so a boot shows whether the slider reaches the panel.
  	} else {
  		IOSleep(120);
  	}
-@@ -896,6 +914,10 @@
+@@ -896,6 +914,10 @@ AppleCLCD::setProperties(OSObject *properties)
  	setProperty("IOMFBBrightnessLevel", v, 32);
  	uint64_t level = (v * 0x7ffull) / (500ull << 16);
  	level = level > 0x7ff ? 0x7ff : (level < 1 ? 1 : level);
@@ -59,7 +54,7 @@ logged so a boot shows whether the slider reaches the panel.
  	IOLockLock(fLock);
  	fPanelLevel = (uint32_t)level;
  	bool off = fPowerOff;
-@@ -1066,6 +1088,10 @@
+@@ -1066,6 +1088,10 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
  				IOLog("SWEET FB: display off ignored (sweetfb_stayon)\n");
  				break;
  			}

@@ -1,14 +1,8 @@
-spesgpu_mhz=1025 and 1115 (CX TURBO / TURBO_NO_CPR, MX SVS); the census tells clears from copies.
-
-all45 (sysmem, shadow copies gone): ~49 ms of GPU time a frame at 775 MHz, ~70 draws and ~20 large
-CP_BLITs, user: "better than all43". gpucc-khaje rate_max: VDD_L2_HIGH 1025 MHz, HIGH_L1 1114.8 MHz.
-Live FDT: rwcx = pm6125_s3_level, rwmx = pm6125_s5_level (vlvl, levels 16..512); TURBO 384,
-TURBO_NO_CPR 416. A VCO past 1.8 GHz needs MX VDD_LOW (SVS 128). The census now counts CP_BLITs with
-RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
-
+diff --git a/bsd/dev/spes_gpu_backend.h b/bsd/dev/spes_gpu_backend.h
+index 128e8d4..263b5f3 100644
 --- a/bsd/dev/spes_gpu_backend.h
 +++ b/bsd/dev/spes_gpu_backend.h
-@@ -214,8 +214,8 @@
+@@ -214,8 +214,8 @@ static int sg_time=-1;
   */
  extern vm_map_address_t phystokv(uint64_t pa);   /* osfmk/arm pmap (pmap_paddr_t = uint64_t) */
  static struct {
@@ -19,7 +13,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
  } sgc;
  static int sg_census=-1;
  static bool spes_gpu_word(uint64_t address,uint32_t *value){
-@@ -234,7 +234,9 @@
+@@ -234,7 +234,9 @@ static void spes_gpu_census(uint64_t address,uint32_t words,unsigned depth){
     uint32_t reg=(h>>8)&0x7ffff,n=h&0x7f;
     for(uint32_t k=0;k<n;++k){
      uint32_t r=reg+k,x;
@@ -30,7 +24,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
     }
     i+=1+n;sgc.words+=n;continue;
    }
-@@ -249,7 +251,11 @@
+@@ -249,7 +251,11 @@ static void spes_gpu_census(uint64_t address,uint32_t words,unsigned depth){
    case 0x2c:{                                                             /* CP_BLIT */
     ++sgc.blits;
     uint32_t w=((sgc.dst_br&0xffff)-(sgc.dst_tl&0xffff))+1,hh=((sgc.dst_br>>16)-(sgc.dst_tl>>16))+1;
@@ -43,7 +37,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
     break;}
    case 0x65:++sgc.mode[v[0]&15];break;                                    /* CP_SET_MARKER */
    case 0x3f:                                                              /* CP_INDIRECT_BUFFER */
-@@ -262,8 +268,9 @@
+@@ -262,8 +268,9 @@ static void spes_gpu_census(uint64_t address,uint32_t words,unsigned depth){
  static void spes_gpu_census_report(void){
   if(!sgc.ibs)return;
   printf("SPES GPU: census: %llu IBs %llu words; %llu draws %llu vertices, %llu indirect; %llu dispatches "
@@ -54,9 +48,11 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
       sgc.mode[1],sgc.mode[2],sgc.mode[4],sgc.mode[6],sgc.mode[8],sgc.bad);
   memset(&sgc,0,sizeof(sgc));
  }
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index b1cc09c..b420aa9 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
-@@ -1327,8 +1327,8 @@
+@@ -1327,8 +1327,8 @@ spes_glink_rpm_probe(void)
  	 */
  	uint32_t gpu_mhz = 19, gfx_cfg = 0;
  	(void)PE_parse_boot_argn("spesgpu_mhz", &gpu_mhz, sizeof(gpu_mhz));
@@ -67,7 +63,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
  		return;
  	}
  	if (gpu_mhz == 300) {
-@@ -1339,7 +1339,7 @@
+@@ -1339,7 +1339,7 @@ spes_glink_rpm_probe(void)
  		}
  		gfx_cfg = 0x503u;
  	}
@@ -76,7 +72,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
  		/*
  		 * GPU_CC_PLL0 (Zonda, GPU_CC + 0), as gpucc-khaje.c + clk_zonda_pll_configure/enable: VCO = 2x the
  		 * GPU clock (out_main post-divider 2, user_ctl 0x01000101), gfx3d RCG source 1, divider 1.
-@@ -1347,12 +1347,21 @@
+@@ -1347,12 +1347,21 @@ spes_glink_rpm_probe(void)
  		 * rwcx corner goes to SVS_L1 (192) or NOM (256) first. The VCO (1.2 / 1.57 GHz) is within MX
  		 * VDD_LOWER (1.8 GHz), which the probe's rwmx 64 already covers.
  		 */
@@ -100,7 +96,7 @@ RB_2D_BLIT_CNTL (0x8c00) SOLID_COLOR (bit 7) as clears, with their pixels.
  		    alpha = (uint32_t)((((uint64_t)(vco_khz % 19200u)) << 16) / 19200u);
  		touch_wr(cc, 0x04u, l);                 /* L_VAL */
  		touch_wr(cc, 0x08u, alpha);             /* ALPHA_VAL */
-@@ -1401,6 +1410,7 @@
+@@ -1401,6 +1410,7 @@ spes_glink_rpm_probe(void)
  		return;
  	}
  	printf("SPES GPU: GFX clock selected %s cfg=%#x (not a frequency measurement)\n",

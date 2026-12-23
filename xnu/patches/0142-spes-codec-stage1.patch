@@ -1,12 +1,5 @@
-Sound stage 1 (spescodec=1): codec power, LPASS votes and clocks, macros, SoundWire bring-up.
-
-The RPM link the GPU probe opens is kept and shared (spes_rpm_kvp(); no second GLINK handshake,
-which crashed the RPM on topaz) for L14, the WCD937x buck. SpesAudio then asks the AFE for the
-LPASS core HW votes (blocks 3 and 4) and clocks 0x30c/0x30d at 19.2 MHz as HackiOS redwood_mic.c
-does, and only when all four are given clocks the macros, starts both SoundWire masters with the
-WCD937x reset (GPIO92) low, releases it and logs the slaves (Topaz 0145 codec_bringup, same SoC
-and codec). Registers are mapped a 16 KB page at a time.
-
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index 3de581e..03ce4ab 100644
 --- a/bsd/dev/sweet_touch.c
 +++ b/bsd/dev/sweet_touch.c
 @@ -15,6 +15,7 @@
@@ -17,11 +10,10 @@ and codec). Registers are mapped a 16 KB page at a time.
  #include <pexpert/pexpert.h>
  #include <pexpert/device_tree.h>
  #include <arm/caches_internal.h>
-@@ -812,7 +813,71 @@
- 	}
+@@ -813,6 +814,70 @@ spes_rpm_wait_msg(vm_offset_t ram, uint32_t rx_off, uint32_t rx_size,
  	return false;
  }
-+
+ 
 +/*
 + * The RPM link stays open after the GPU probe's votes; other drivers (the audio codec's L14)
 + * send their requests over it. A second GLINK handshake on a link already used since boot
@@ -33,7 +25,7 @@ and codec). Registers are mapped a 16 KB page at a time.
 +	volatile bool up;
 +	volatile uint32_t busy;
 +} srpm;
- 
++
 +int spes_rpm_kvp(uint32_t set, uint32_t type, uint32_t id, uint32_t key, uint32_t value);
 +
 +/* One key/value request; 0 when the RPM acked it, -1 on no link or no ack. */
@@ -89,7 +81,7 @@ and codec). Registers are mapped a 16 KB page at a time.
  static uint64_t
  spes_smc(uint64_t a[8])
  {
-@@ -1187,6 +1252,14 @@
+@@ -1187,6 +1252,14 @@ spes_glink_rpm_probe(void)
  		return;
  	}
  	printf("SPES RPM: 13. rwmx vote confirmed!\n");
@@ -104,9 +96,11 @@ and codec). Registers are mapped a 16 KB page at a time.
  	touch_wait(200);
  
  	/* Step 6: Uncollapse CX GDSC */
+diff --git a/iokit/Kernel/arm/SpesAudio.cpp b/iokit/Kernel/arm/SpesAudio.cpp
+index 7285cf4..9dd7b88 100644
 --- a/iokit/Kernel/arm/SpesAudio.cpp
 +++ b/iokit/Kernel/arm/SpesAudio.cpp
-@@ -36,6 +36,8 @@
+@@ -36,6 +36,8 @@ extern "C" uint64_t spes_scm(uint32_t fn, uint64_t arginfo, uint64_t a, uint64_t
  extern "C" void    *spes_pool_alloc(uint64_t size, uint64_t *pa);
  extern "C" int64_t  spes_part_fw_size(const char *path);
  extern "C" bool     spes_part_fw_read(const char *path, uint64_t off, void *dst, uint64_t n);
@@ -115,29 +109,26 @@ and codec). Registers are mapped a 16 KB page at a time.
  
  #define ADSP_PID            2                   /* SMEM host / SMP2P / GLINK remote pid */
  #define ADSP_PAS_ID         1
-@@ -1228,7 +1230,16 @@
- #define AVCS_GET_VERSIONS_RSP           0x00012906u
+@@ -1229,6 +1231,15 @@ gpr_poll(void)
  #define AVCS_CMD_ADSP_EVENT_GET_STATE   0x0001290cu
  #define AVCS_CMDRSP_ADSP_EVENT_GET_STATE 0x0001290du
-+
+ 
 +#define APR_SVC_AFE                     4
 +#define AFE_SVC_CMD_SET_PARAM           0x000100f3u
 +#define AFE_MODULE_CLOCK_SET            0x0001028fu
 +#define AFE_PARAM_ID_CLOCK_SET          0x00010290u
 +#define AFE_CMD_REMOTE_LPASS_CORE_HW_VOTE_REQUEST       0x000100f4u
 +#define AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST   0x000100f5u
- 
++
 +static uint32_t codec_votes, codec_clocks, codec_fails;
 +
  struct apr_hdr {
  	uint16_t field, size;
  	uint8_t  from_service, from_domain;
-@@ -1291,6 +1302,21 @@
- 			    w[0] == 1 ? " READY" : "", apr_asks);
- 		}
+@@ -1293,6 +1304,21 @@ apr_rx(const uint8_t *data, uint32_t len)
  		apr_state = w[0];
-+		return;
-+	}
+ 		return;
+ 	}
 +	if (h.opcode == AFE_CMD_RSP_REMOTE_LPASS_CORE_HW_VOTE_REQUEST) {
 +		codec_votes++;
 +		LOG("t=%u.%03u codec: LPASS core HW vote given, handle %u", T, w[0]);
@@ -151,16 +142,15 @@ and codec). Registers are mapped a 16 KB page at a time.
 +			codec_fails++;
 +		}
 +		LOG("t=%u.%03u codec: AFE %08x -> status %#x", T, w[0], w[1]);
- 		return;
- 	}
- 	if (h.opcode == AVCS_GET_VERSIONS_RSP) {
-@@ -1322,7 +1348,174 @@
- 	} else if (!apr_versions_asked) {
- 		apr_versions_asked = true;
- 		apr_send(APR_SVC_ADSP_CORE, AVCS_GET_VERSIONS, NULL, 0);
++		return;
 +	}
-+}
-+
+ 	if (h.opcode == AVCS_GET_VERSIONS_RSP) {
+ 		/* avcs_cmdrsp_get_version: build id, number of services, then {service id, version} */
+ 		LOG("t=%u.%03u APR: core versions: build %#x, %u services", T, w[0], w[1]);
+@@ -1325,6 +1351,173 @@ apr_poll(void)
+ 	}
+ }
+ 
 +/* ---------------------------------------------------------------- codec, stage 1 (spes) */
 +
 +/*
@@ -271,7 +261,7 @@ and codec). Registers are mapped a 16 KB page at a time.
 +	if (wanted < 0) {
 +		wanted = 0;
 +		(void)PE_parse_boot_argn("spescodec", &wanted, sizeof(wanted));
- 	}
++	}
 +	if (wanted != 1 || apr_state != 1 || !apr_versions_asked || cdc_step >= 3) {
 +		return;
 +	}
@@ -326,10 +316,12 @@ and codec). Registers are mapped a 16 KB page at a time.
 +	LOG("t=%u.%03u codec: SoundWire slaves rx %08x va %08x, ids %08x %08x", T, cdc_r(CDC_RX_SWR + 0x1090),
 +	    cdc_r(CDC_VA_SWR + 0x1090), cdc_r(CDC_RX_SWR + 0x538), cdc_r(CDC_VA_SWR + 0x538));
 +	cdc_step = 3;
- }
- 
++}
++
  /* ---------------------------------------------------------------- thread */
-@@ -1376,6 +1569,7 @@
+ 
+ static void
+@@ -1376,6 +1569,7 @@ spes_audio_thread(void *arg __unused, wait_result_t wr __unused)
  		qrtr_poll();
  		gpr_poll();
  		apr_poll();

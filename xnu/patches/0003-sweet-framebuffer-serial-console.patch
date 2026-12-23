@@ -1,10 +1,10 @@
 diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
-index 997a4ab..db26bbe 100644
+index d0db827..59976fc 100644
 --- a/pexpert/arm/pe_serial.c
 +++ b/pexpert/arm/pe_serial.c
-@@ -697,6 +697,148 @@ register_serial_functions(struct pe_serial_functions *fns)
- 	gPESF = fns;
- }
+@@ -751,6 +751,148 @@ static void uart_puts_force_poll_device(
+ 	const char *str,
+ 	struct pe_serial_functions *fns);
  
 +/*****************************************************************************/
 +
@@ -151,26 +151,42 @@ index 997a4ab..db26bbe 100644
  #if HIBERNATION
  /**
   * Transitions the serial driver into a mode that can be run in the hibernation
-@@ -777,6 +919,8 @@ serial_init(void)
+@@ -908,11 +1050,22 @@ serial_init(void)
  
  	PE_parse_boot_argn("disable-uart-irq", &disable_uart_irq, sizeof(disable_uart_irq));
  
++	/* sweet: a "sweet-fbcon" node in the devicetree turns the framebuffer into a serial console */
 +	fbcon_probe();
 +
- #ifdef PI3_UART
- 	if (SecureDTFindEntry("name", "gpio", &entryP) == kSuccess) {
- 		SecureDTGetProperty(entryP, "reg", (void const **)&reg_prop, &prop_size);
+ 	// Get the phandle of the serial device XNU has been configured to use.
+ 	uint32_t phandle;
+ 	if (!get_serial_device_phandle(&phandle)) {
+-		// XNU has not been configured to use a serial device; return early.
+-		return 0;
++		// XNU has not been configured to use a serial device. sweet: the
++		// framebuffer console may still have been registered above.
++		fns = gPESF;
++		while (fns != NULL) {
++			serial_do_transmit = 1;
++			fns->init();
++			fns = fns->next;
++		}
++		uart_initted = true;
++		return gPESF != NULL;
+ 	}
+ 
+ 	// Look at the "compatible" string in the devicetree node referenced by the
 diff --git a/pexpert/pexpert/arm/protos.h b/pexpert/pexpert/arm/protos.h
-index 404b50b..de0d744 100644
+index f8fcbc2..78d2e5b 100644
 --- a/pexpert/pexpert/arm/protos.h
 +++ b/pexpert/pexpert/arm/protos.h
 @@ -47,7 +47,8 @@ typedef enum serial_device {
+ 	SERIAL_APPLE_UART=0x1,
  	SERIAL_DOCKCHANNEL=0x2,
- 	SERIAL_PI3_UART=0x4,
- 	SERIAL_VMAPPLE_UART=0x8,
--	SERIAL_DCC_UART=0x10
-+	SERIAL_DCC_UART=0x10,
-+	SERIAL_SWEET_FBCON=0x20
+ 	SERIAL_PL011_UART=0x4,
+-	SERIAL_DCC_UART=0x8
++	SERIAL_DCC_UART=0x8,
++	SERIAL_SWEET_FBCON=0x10
  } serial_device_t;
  
  kern_return_t serial_irq_enable(serial_device_t device);

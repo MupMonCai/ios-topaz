@@ -1,12 +1,8 @@
-Safari diagnostics 3: the format WebKit asked for, and its whole surface request.
-
-all19: com.apple.WebKit.GPU unlocks its tiles with 0 of 1024 sampled pixels set, and backboardd
-looks them up: the tiles are shown, empty. The create log printed the format after ten-bit
-requests became BGRA; this logs what was asked and the first 12 WebKit/Safari requests whole.
-
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index db38c01..54df840 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
-@@ -981,6 +981,20 @@
+@@ -981,6 +981,20 @@ IOSurfaceRootUserClient::create(IOExternalMethodArguments *args)
  		IOLog("SWEET SURF: %s create id %u %ux%u fmt 0x%x bpe %u bpr %u planes %u size %u keys %u -> 0x%x\n",
  		    name, s->id, s->width, s->height, s->pixelFormat, s->bytesPerElement,
  		    s->bytesPerRow, s->planeCount, s->allocSize, props->getCount(), ret);

@@ -1,11 +1,8 @@
-Amplifier probe: when a reset pin's tile is ambiguous, log its neighbours' configs.
-
-all17ls: GPIO106 is on 0x900000 (0x801) and 0x58 answered 0x5a (aw87559) after the reset
-pulse; GPIO35 read 0 on all three tiles. Neighbouring pins usually share a tile.
-
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+index 870bd36..9d7c341 100644
 --- a/bsd/dev/spes_amp.c
 +++ b/bsd/dev/spes_amp.c
-@@ -106,6 +106,17 @@
+@@ -106,6 +106,17 @@ amp_reset_tile(uint32_t pin)
  	}
  	printf("SPES AMP: GPIO%u cfg on tiles 0x500000/0x900000/0xd00000: %#x %#x %#x -> %s\n", pin,
  	    seen[0], seen[1], seen[2], hits == 1 ? "one tile, driven" : "ambiguous, left alone");

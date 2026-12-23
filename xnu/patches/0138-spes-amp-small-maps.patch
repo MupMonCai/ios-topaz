@@ -1,13 +1,8 @@
-Amplifier probe: map single pages; it used up io_map's 8 MB and the GPU probe panicked.
-
-all18 panic: kmem_alloc(io_submap, 589824 = 0x90000, ...) failed with 3 (KERN_NO_SPACE) in
-ml_io_map(0x05900000, 0x90000) of the GPU probe. io_submap is 8 MB on arm and its maps are never
-given back; the probe mapped every tile from its base up to the pin (3 x 107 pages for GPIO106),
-seven neighbours more in 0137, and 512 KB of GCC. Now one page per pin look and two GCC pages.
-
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+index 9d7c341..3d2f8ba 100644
 --- a/bsd/dev/spes_amp.c
 +++ b/bsd/dev/spes_amp.c
-@@ -90,17 +90,30 @@
+@@ -90,17 +90,30 @@ amp_wait_clear(vm_offset_t b, uint32_t o, uint32_t mask)
   */
  static const uint32_t amp_tiles[3] = { 0x00500000u, 0x00900000u, 0x00d00000u };
  
@@ -42,7 +37,7 @@ seven neighbours more in 0137, and 512 KB of GCC. Now one page per pin look and 
  			hits++;
  		}
  	}
-@@ -111,34 +124,32 @@
+@@ -111,34 +124,32 @@ amp_reset_tile(uint32_t pin)
  		for (uint32_t n = pin > 3 ? pin - 3 : 0; n <= pin + 3; n++) {
  			uint32_t v[3];
  			for (unsigned i = 0; i < 3; i++) {
@@ -86,7 +81,7 @@ seven neighbours more in 0137, and 512 KB of GCC. Now one page per pin look and 
  	return true;
  }
  
-@@ -262,25 +273,27 @@
+@@ -262,25 +273,27 @@ spes_amp_init(void)
  	if (!PE_parse_boot_argn("spesamp", &on, sizeof(on)) || on != 1) {
  		return;
  	}

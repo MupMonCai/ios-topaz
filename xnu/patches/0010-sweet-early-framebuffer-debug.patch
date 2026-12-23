@@ -1,8 +1,8 @@
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
-index e26a1d7..e3579f1 100644
+index 02ab93c..7019f22 100644
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -56,6 +56,7 @@
+@@ -59,6 +59,7 @@
  #include <pexpert/arm/consistent_debug.h>
  #include <pexpert/device_tree.h>
  #include <arm64/proc_reg.h>
@@ -10,7 +10,7 @@ index e26a1d7..e3579f1 100644
  #include <arm/pmap.h>
  #include <arm/caches_internal.h>
  #include <arm/cpu_internal.h>
-@@ -346,6 +347,8 @@ arm_init(
+@@ -357,6 +358,8 @@ arm_init(
  	DTEntry chosen = NULL;
  	unsigned int dt_entry_size = 0;
  
@@ -19,7 +19,7 @@ index e26a1d7..e3579f1 100644
  	arm_setup_pre_sign();
  
  	arm_slide_rebase_and_sign_image();
-@@ -362,6 +365,7 @@ arm_init(
+@@ -377,6 +380,7 @@ arm_init(
  #endif /* defined(HAS_APPLE_PAC) */
  
  	PE_init_platform(FALSE, args); /* Get platform expert set up */
@@ -27,7 +27,7 @@ index e26a1d7..e3579f1 100644
  
  #if __arm64__
  	configure_timer_apple_regs();
-@@ -423,6 +427,7 @@ arm_init(
+@@ -444,6 +448,7 @@ arm_init(
  #endif
  
  	ml_parse_cpu_topology();
@@ -35,7 +35,7 @@ index e26a1d7..e3579f1 100644
  
  
  	master_cpu = ml_get_boot_cpu_number();
-@@ -453,11 +458,13 @@ arm_init(
+@@ -475,11 +480,13 @@ arm_init(
  	 */
  	thread->machine.preemption_count = 0;
  	cpu_bootstrap();
@@ -49,7 +49,7 @@ index e26a1d7..e3579f1 100644
  
  	/*
  	 * Initialize the timer callout world
-@@ -466,6 +473,7 @@ arm_init(
+@@ -488,6 +495,7 @@ arm_init(
  
  	cpu_init();
  
@@ -57,16 +57,16 @@ index e26a1d7..e3579f1 100644
  	processor_bootstrap();
  
  	if (PE_parse_boot_argn("maxmem", &maxmem, sizeof(maxmem))) {
-@@ -513,6 +521,7 @@ arm_init(
- 	__builtin_arm_wsr("pan", 1);
- #endif  /* __ARM_PAN_AVAILABLE__ */
+@@ -551,6 +559,7 @@ arm_init(
+ 	gDramSize = *dram_size;
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
  
 +	sweet_early_mark(7, "entering arm_vm_init");
  	arm_vm_init(xmaxmem, args);
  
  	if (debug_boot_arg) {
 diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
-index d89b0f1..d0c710d 100644
+index e050e53..0c2befd 100644
 --- a/osfmk/arm64/arm_vm_init.c
 +++ b/osfmk/arm64/arm_vm_init.c
 @@ -41,6 +41,7 @@
@@ -77,7 +77,7 @@ index d89b0f1..d0c710d 100644
  #include <arm/cpu_data_internal.h>
  #include <arm/misc_protos.h>
  #include <pexpert/arm64/boot.h>
-@@ -2145,6 +2146,8 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+@@ -2179,6 +2180,8 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
  
  	ml_enable_monitor();
  
@@ -87,10 +87,10 @@ index d89b0f1..d0c710d 100644
  
  	flush_mmu_tlb();
 diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
-index ccbb188..777aca4 100644
+index 3a6062f..8b14a5a 100644
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -463,6 +463,25 @@ LEXT(start_first_cpu)
+@@ -474,6 +474,25 @@ LEXT(start_first_cpu)
  	mov		x20, x0
  	mov		x21, #0
  
@@ -116,7 +116,7 @@ index ccbb188..777aca4 100644
  	// Set low reset vector before attempting any loads
  	adrp	x0, EXT(LowExceptionVectorBase)@page
  	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
-@@ -609,6 +628,23 @@ Lkernelcache_base_found:
+@@ -620,6 +639,23 @@ Lkernelcache_base_found:
  	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
  	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
  
@@ -305,10 +305,10 @@ index 0000000..fbbc827
 +
 +#endif
 diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
-index c40d57b..b0dad49 100644
+index 4806f20..ea33c33 100644
 --- a/osfmk/conf/files.arm64
 +++ b/osfmk/conf/files.arm64
-@@ -40,6 +40,7 @@ osfmk/arm64/dbgwrap.c		standard
+@@ -50,6 +50,7 @@ osfmk/arm64/dbgwrap.c		standard
  osfmk/arm/arm_timer.c		standard
  osfmk/arm/arm_init.c	optional config_pmap_ppl
  osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
@@ -317,10 +317,10 @@ index c40d57b..b0dad49 100644
  osfmk/arm/io_map.c		standard
  osfmk/arm64/loose_ends.c	standard
 diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
-index 0a00656..437adb1 100644
+index 331291b..bee3b71 100644
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -84,6 +84,9 @@
+@@ -86,6 +86,9 @@
  #include <stdatomic.h>
  #include <sys/pgo.h>
  #include <console/serial_protos.h>
@@ -330,7 +330,7 @@ index 0a00656..437adb1 100644
  #include <IOKit/IOBSD.h>
  
  #if !(MACH_KDP && CONFIG_KDP_INTERACTIVE_DEBUGGING)
-@@ -1069,6 +1072,11 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+@@ -1219,6 +1222,11 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
  {
  #pragma clang diagnostic pop
  

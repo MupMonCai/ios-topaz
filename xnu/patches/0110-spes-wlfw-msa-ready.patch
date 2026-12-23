@@ -1,8 +1,8 @@
-WLFW: a refused MSA reassignment is logged, not fatal (as MakrSas/ios-topaz 0122).
-
+diff --git a/iokit/Kernel/arm/SpesModem.cpp b/iokit/Kernel/arm/SpesModem.cpp
+index f6f8f41..36c32fc 100644
 --- a/iokit/Kernel/arm/SpesModem.cpp
 +++ b/iokit/Kernel/arm/SpesModem.cpp
-@@ -3182,9 +3182,14 @@
+@@ -3182,9 +3182,14 @@ w_on_msa_info(const uint8_t *d, uint32_t len)
  		uint8_t sec = e[12];
  		static const uint32_t vm[3] = { VMID_MSS_MSA, VMID_WLAN, VMID_WLAN_CE };
  		LOG(" MSA region %u: %llx + %x secure %u", i, addr, size, sec);

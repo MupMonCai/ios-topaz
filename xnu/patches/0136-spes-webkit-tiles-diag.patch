@@ -1,13 +1,8 @@
-Safari diagnostics 2: do WebKit's tiles get pixels, and does anyone pick them up?
-
-all12: com.apple.WebKit.GPU creates the page tiles (BGRA, 1125x1536 ...) and every create
-succeeds, yet pages show black. Surfaces made by WebKit/Safari are marked by id; at each
-writing unlock by their owner 16 rows x 64 words are sampled and the count of non-zero pixels
-logged, and a lookup of one by another process (backboardd, Safari's UI) is logged.
-
+diff --git a/iokit/Kernel/arm/SweetSurface.cpp b/iokit/Kernel/arm/SweetSurface.cpp
+index 6340f42..db38c01 100644
 --- a/iokit/Kernel/arm/SweetSurface.cpp
 +++ b/iokit/Kernel/arm/SweetSurface.cpp
-@@ -87,6 +87,37 @@
+@@ -87,6 +87,37 @@ static uint32_t      sweet_surface_web_logged;
   * Safari's pages are black and the first 64 creates of a boot are long gone when it starts:
   * WebKit's and Safari's own surface calls are logged apart (128 lines).
   */
@@ -45,7 +40,7 @@ logged, and a lookup of one by another process (backboardd, Safari's UI) is logg
  static bool
  sweet_surf_web(char *name, size_t len)
  {
-@@ -941,6 +972,9 @@
+@@ -941,6 +972,9 @@ IOSurfaceRootUserClient::create(IOExternalMethodArguments *args)
  	}
  	char name[32];
  	bool web = sweet_surf_web(name, sizeof(name));
@@ -55,7 +50,7 @@ logged, and a lookup of one by another process (backboardd, Safari's UI) is logg
  	if (ret != kIOReturnSuccess || sweet_surface_creates_logged < 64 || web) {
  		sweet_surface_creates_logged++;
  		sweet_surface_web_logged += web;
-@@ -1279,6 +1313,7 @@
+@@ -1279,6 +1313,7 @@ IOSurfaceRootUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
  		SweetSurface *s = sweet_surface_copy((uint32_t)arg0);
  		IOReturn ret = kIOReturnNotFound;
  		if (s != NULL) {
@@ -63,7 +58,7 @@ logged, and a lookup of one by another process (backboardd, Safari's UI) is logg
  			ret = sweet_surface_get(s) ? returnSurface(s, args) : kIOReturnNotFound;
  			s->release();
  		}
-@@ -1292,6 +1327,7 @@
+@@ -1292,6 +1327,7 @@ IOSurfaceRootUserClient::externalMethod(uint32_t selector, IOExternalMethodArgum
  		if (ret == kIOReturnSuccess) {
  			ret = (s != NULL && sweet_surface_get(s)) ? returnSurface(s, args) : kIOReturnBadArgument;
  		}
@@ -71,7 +66,7 @@ logged, and a lookup of one by another process (backboardd, Safari's UI) is logg
  		char name[32];
  		if (sweet_surf_web(name, sizeof(name))) {
  			sweet_surface_web_logged++;
-@@ -1485,6 +1521,24 @@
+@@ -1485,6 +1521,24 @@ IOSurfaceRootUserClient::trapUnlock(void *id, void *options, void *seedOut,
  	}
  	IOReturn ret = sweet_surface_seed_out(s, seedOut,
  	    !((uintptr_t)options & kIOSurfaceLockReadOnly));

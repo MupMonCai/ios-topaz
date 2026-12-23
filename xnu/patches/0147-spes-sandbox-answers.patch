@@ -1,12 +1,5 @@
-Sandbox stand-in answers as HackiOS's: container path from CFFIXED_USER_HOME, everything else allowed.
-
-all25: the rebuilt LaunchServices database holds no PlugInKit extension (only one ExtensionKit
-appex): no wallpaper provider is ever launched. Our stand-in failed sandbox extension issue/consume
-(5/6) and "container expected" (0x43) with ENOENT and container path (4) too; HackiOS's
-kern_minimac.c allows them all and answers 4 from CFFIXED_USER_HOME (pkd will not run an
-extension without a container). sweetlsreset=2 moves the stores to .bak2 for one more rebuild,
-leaving the first backup.
-
+diff --git a/bsd/kern/sweet_amfi.c b/bsd/kern/sweet_amfi.c
+index cb67b4d..433e7cf 100644
 --- a/bsd/kern/sweet_amfi.c
 +++ b/bsd/kern/sweet_amfi.c
 @@ -34,6 +34,10 @@
@@ -20,11 +13,10 @@ leaving the first backup.
  #include <security/mac_policy.h>
  
  /* iokit/Kernel/arm/SweetEntitlements.cpp */
-@@ -284,25 +288,103 @@
-  * use of each operation number is logged.
+@@ -285,24 +289,102 @@ sweet_amfi_vnode_check_signature(struct vnode *vp, __unused struct label *label,
   */
  static uint64_t sweet_sandbox_seen;
-+
+ 
 +/*
 + * Request 4, "container path of a process" (sandbox_container_path_for_pid / _for_audit_token),
 + * as HackiOS's kern_minimac.c answers it: whoever starts a contained program (RunningBoard an
@@ -34,7 +26,7 @@ leaving the first backup.
 + * A process without the variable gets success and an untouched buffer.
 + */
 +#define SWEET_SANDBOX_CONTAINER_VAR     "CFFIXED_USER_HOME="
- 
++
  static int
 -sweet_sandbox_syscall(struct proc *p, int call, __unused user_addr_t arg)
 +sweet_sandbox_container_path(user_addr_t arg)
@@ -120,8 +112,7 @@ leaving the first backup.
  		char name[32];
  		proc_name(proc_pid(p), name, sizeof(name));
 -		printf("SWEET Sandbox: %s op %d\n", name, call);
-+		printf("SWEET Sandbox: %s op %d (%s)\n", name, call, call == 4 ? "answered" : "allowed");
- 	}
+-	}
 -	switch (call) {
 -	case 4:         /* container path (audit token / pid) */
 -	case 5:         /* extension issue */
@@ -130,14 +121,17 @@ leaving the first backup.
 -		return ENOENT;
 -	default:
 -		return 0;
--	}
++		printf("SWEET Sandbox: %s op %d (%s)\n", name, call, call == 4 ? "answered" : "allowed");
+ 	}
 +	return call == 4 ? sweet_sandbox_container_path(arg) : 0;
  }
  
  static const struct mac_policy_ops sweet_amfi_mac_ops = {
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 2db8aa5..cce2bb6 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -14599,10 +14599,10 @@
+@@ -15032,10 +15032,10 @@ fs_snapshot(__unused proc_t p, struct fs_snapshot_args *uap,
   * reset would replace the good copy with whatever was rebuilt in between.
   */
  static void
@@ -150,7 +144,7 @@ leaving the first backup.
  	vnode_t vp = NULLVP;
  	bool have_bak = vnode_lookup(bak, 0, &vp, vfs_context_kernel()) == 0;
  	if (vp != NULLVP) {
-@@ -14616,11 +14616,11 @@
+@@ -15049,11 +15049,11 @@ sweet_move_aside(const char *path, int reset, int restore, const char *tag)
  		printf("SWEET %s: %s.bak -> back: %s (%d)\n", tag, name,
  		    err == 0 ? "restored" : err == ENOENT ? "no .bak" : "failed", err);
  	} else if (reset == 1 && have_bak) {
@@ -164,7 +158,7 @@ leaving the first backup.
  		    err == 0 ? "moved aside, rebuilt on demand" : err == ENOENT ? "not there" : "failed", err);
  	}
  }
-@@ -14638,8 +14638,13 @@
+@@ -15071,8 +15071,13 @@ sweet_ls_reset(void)
  	int reset = 0, restore = 0;
  	(void)PE_parse_boot_argn("sweetlsreset", &reset, sizeof(reset));
  	(void)PE_parse_boot_argn("sweetlsrestore", &restore, sizeof(restore));
@@ -180,7 +174,7 @@ leaving the first backup.
  	}
  	/*
  	 * MobileGestalt's cache (sweetmgreset=1 / sweetmgrestore=1). WebKit's GPU process still asks
-@@ -14652,7 +14657,7 @@
+@@ -15085,7 +15090,7 @@ sweet_ls_reset(void)
  	(void)PE_parse_boot_argn("sweetmgrestore", &mgrestore, sizeof(mgrestore));
  	if (mgreset == 1 || mgrestore == 1) {
  		sweet_move_aside("/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/"

@@ -6361,7 +6361,7 @@ index 6e00a6e..a41758f 100644
  	fPhys = video.v_baseAddr;
  	fWidth = (uint32_t)video.v_width;
 diff --git a/iokit/conf/files.arm64 b/iokit/conf/files.arm64
-index acc9ae0..41fbf16 100644
+index 157b881..038a22d 100644
 --- a/iokit/conf/files.arm64
 +++ b/iokit/conf/files.arm64
 @@ -10,6 +10,7 @@ iokit/Kernel/arm/AppleARMSMP.cpp    					optional iokitcpp

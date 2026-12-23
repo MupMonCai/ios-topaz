@@ -1,13 +1,8 @@
-Wallpaper: boot-arg sweetlsreset=1 moves the LaunchServices database aside once.
-
-The csstore on the root lists no app extensions, so PosterBoard finds no poster provider and
-traps in -[PBFPosterExtensionDataStore _stateLock_setupSwitcherConfigurationForFirstTime]: no
-wallpaper. HackiOS has a fresh /private/var each boot, so its database is always rebuilt. Both
-stores are renamed to .bak (not removed) before launchd starts, and lsd builds new ones.
-
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 115d7b1..86ac1b1 100644
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -1043,6 +1043,12 @@
+@@ -1064,6 +1064,12 @@ bsd_init(void)
  	bsd_init_kprintf("calling siginit\n");
  	siginit(kernproc);
  
@@ -20,13 +15,14 @@ stores are renamed to .bak (not removed) before launchd starts, and lsd builds n
  	bsd_init_kprintf("calling bsd_utaskbootstrap\n");
  	bsd_utaskbootstrap();
  
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index fe34d1b..89d97ab 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -14578,4 +14578,38 @@
- 	}
+@@ -15012,3 +15012,37 @@ fs_snapshot(__unused proc_t p, struct fs_snapshot_args *uap,
  
  	return error;
-+}
+ }
 +
 +#if defined(ARM64_BOARD_CONFIG_SWEET)
 +/*
@@ -59,5 +55,5 @@ stores are renamed to .bak (not removed) before launchd starts, and lsd builds n
 +		printf("SWEET LS: %s -> .bak: %s (%d)\n", strrchr(stores[i], '/') + 1,
 +		    err == 0 ? "moved aside, lsd rebuilds it" : err == ENOENT ? "not there" : "failed", err);
 +	}
- }
++}
 +#endif

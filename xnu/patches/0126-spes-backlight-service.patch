@@ -1,14 +1,8 @@
-Backlight service for CoreBrightness, opt-in sweetbacklight=2.
-
-BrightnessControl's BCAppleBacklightBrtControl drives a service of its own with
-backlight-control, its range in nits (MaxNits, MinNits, user-accessible-max-nits) and a
-brightness set through setProperties. backlight-control on AppleCLCD stalled backboardd
-(all8, 0123): QuartzCore also matches it (DeviceSupportsFrameSynchronousBrightness). This
-child of AppleCLCD logs what is set on it and sends a nits value to the panel.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 6950b21..08d2252 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -181,6 +181,22 @@
+@@ -181,6 +181,22 @@ class IOAcceleratorES : public IOService {
  };
  OSDefineMetaClassAndStructors(IOAcceleratorES, IOService);
  
@@ -31,7 +25,7 @@ child of AppleCLCD logs what is set on it and sends a nits value to the panel.
  OSDefineMetaClassAndStructors(AppleCLCD, IOMobileFramebuffer);
  
  class IOMobileFramebufferUserClient : public IOUserClient {
-@@ -361,11 +377,76 @@
+@@ -361,11 +377,76 @@ AppleCLCD::start(IOService *provider)
  		}
  	}
  	OSSafeReleaseNULL(accel);

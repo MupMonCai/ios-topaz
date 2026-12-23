@@ -1,6 +1,8 @@
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+index 4bf706b..9b238ea 100644
 --- a/osfmk/arm/pmap/pmap.c
 +++ b/osfmk/arm/pmap/pmap.c
-@@ -6881,7 +6881,8 @@
+@@ -7167,7 +7167,8 @@ void
  pmap_sync_page_attributes_phys(
  	ppnum_t pp)
  {

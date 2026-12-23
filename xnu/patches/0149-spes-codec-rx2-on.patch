@@ -1,12 +1,8 @@
-Sound stage 3: turn RX2's path on after the ports (Topaz tone_test).
-
-all26: every APR step succeeded (map, port 0xb032, ADM COPP 0, stream, route, format, run) but the
-DSP played 1 period of 140 in 3 s: RX2 was still muted (0x04 from stage 2), so the codec never
-pulled the DMA. Volume, 0x518 = 4, 0x500 = 0x24 after the ports; 0x04 again at the end.
-
+diff --git a/iokit/Kernel/arm/SpesAudio.cpp b/iokit/Kernel/arm/SpesAudio.cpp
+index 63c5a5b..840df14 100644
 --- a/iokit/Kernel/arm/SpesAudio.cpp
 +++ b/iokit/Kernel/arm/SpesAudio.cpp
-@@ -1666,8 +1666,16 @@
+@@ -1666,8 +1666,16 @@ cdc_stage3(void)
  		cdc_swr_wr(CDC_VA_SWR, 1, 0x346B, 0x4C);
  		cdc_swr_wr(CDC_VA_SWR, 1, 0x346C, 0x7F);
  		cdc_swr_wr(CDC_VA_SWR, 1, 0x346D, 0x0F);
@@ -25,7 +21,7 @@ pulled the DMA. Volume, 0x518 = 4, 0x500 = 0x24 after the ports; 0x04 again at t
  
  		/* 3 s of the tone: every period written again as the DSP gives it back */
  		s3_done = s3_underflows = s3_errors = s3_returned = 0;
-@@ -1692,6 +1700,7 @@
+@@ -1692,6 +1700,7 @@ cdc_stage3(void)
  		}
  		LOG("t=%u.%03u codec: 3 s of tone: %u periods done (%u expected at 48 kHz), %u errors, %u underflows", T,
  		    s3_done, 3000u * 48 / S3_PERIOD_FRAMES, s3_errors, s3_underflows);

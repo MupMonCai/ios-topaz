@@ -1,21 +1,15 @@
-MobileGestalt cache reset (sweetmgreset=1 / sweetmgrestore=1); one move-aside helper for LS and MG.
-
-all20: WebKit's GPU process asks for w30r/b3a8 tiles, i.e. HasExtendedColorDisplay is still
-true though the ADT says sRGB (Topaz fixed Safari with sRGB alone). The likely source is the cached
-answer in systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist,
-moved to .bak before launchd so MobileGestalt recomputes it; a .bak is never overwritten.
-
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+index 68f8553..2db8aa5 100644
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -14593,7 +14593,38 @@
-  * _LSContextInitCommon at the Apple logo (all15). So a .bak is never overwritten (a second
+@@ -15027,6 +15027,37 @@ fs_snapshot(__unused proc_t p, struct fs_snapshot_args *uap,
   * reset would have replaced the good database with the partial one), and boot-arg
   * sweetlsrestore=1 renames the .bak files back over whatever lsd left.
-+ */
+  */
 +/*
 + * Move one file aside to .bak (reset) or back (restore). A .bak is never overwritten: a second
 + * reset would replace the good copy with whatever was rebuilt in between.
-  */
++ */
 +static void
 +sweet_move_aside(const char *path, int reset, int restore, const char *tag)
 +{
@@ -46,7 +40,7 @@ moved to .bak before launchd so MobileGestalt recomputes it; a .bak is never ove
  void sweet_ls_reset(void);
  void
  sweet_ls_reset(void)
-@@ -14607,32 +14638,21 @@
+@@ -15040,32 +15071,21 @@ sweet_ls_reset(void)
  	int reset = 0, restore = 0;
  	(void)PE_parse_boot_argn("sweetlsreset", &reset, sizeof(reset));
  	(void)PE_parse_boot_argn("sweetlsrestore", &restore, sizeof(restore));

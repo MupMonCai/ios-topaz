@@ -1,11 +1,8 @@
-Speaker amplifiers, first look (spesamp=1): SE1 clock vote and its I2C firmware/FIFO state.
-
-No bus transfer and no amplifier reset: the next step reads the aw87xxx chip ids at
-0x58/0x5b only when SE1 has I2C firmware with 32-bit FIFOs.
-
+diff --git a/bsd/conf/files b/bsd/conf/files
+index c8344df..e0eb61f 100644
 --- a/bsd/conf/files
 +++ b/bsd/conf/files
-@@ -111,6 +111,7 @@
+@@ -112,6 +112,7 @@ bsd/dev/redwood_apple80211.c	standard
  bsd/dev/spes_sta.c		standard
  bsd/dev/spes_vib.c		standard
  bsd/dev/spes_cpufreq.c		standard
@@ -13,24 +10,9 @@ No bus transfer and no amplifier reset: the next step reads the aw87xxx chip ids
  bsd/dev/sweet_sample.c			standard
  bsd/dev/sweet_keys.c			standard
  bsd/dev/sweet_touch.c			standard
---- a/bsd/dev/sweet_ufs.c
-+++ b/bsd/dev/sweet_ufs.c
-@@ -54,6 +54,7 @@
- extern void sweet_keys_init(void);
- extern void spes_vib_init(void);       /* bsd/dev/spes_vib.c (spesvib=1) */
- extern void spes_cpufreq_init(void);   /* bsd/dev/spes_cpufreq.c (spescpufreq=0 off) */
-+extern void spes_amp_init(void);       /* bsd/dev/spes_amp.c (spesamp=1) */
- extern void sweet_touch_init(void);
- extern void sweet_usb_probe(void);
- 
-@@ -786,6 +787,7 @@
- 		printf("SPES: PMIC keys %s; USB disabled\n", keys == 1 ? "requested" : "disabled");
- 		spes_cpufreq_init();
- 		spes_vib_init();
-+		spes_amp_init();
- 		return 0;
- 	}
- 	sweet_keys_init();
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+new file mode 100644
+index 0000000..9f64437
 --- /dev/null
 +++ b/bsd/dev/spes_amp.c
 @@ -0,0 +1,89 @@
@@ -123,3 +105,23 @@ No bus transfer and no amplifier reset: the next step reads the aw87xxx chip ids
 +	    "no usable I2C firmware: the amplifiers need the SE firmware loaded first");
 +}
 +#endif /* ARM64_BOARD_CONFIG_SWEET */
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+index b544ccb..2a44f39 100644
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -54,6 +54,7 @@ extern void sweet_sample_start(void);
+ extern void sweet_keys_init(void);
+ extern void spes_vib_init(void);       /* bsd/dev/spes_vib.c (spesvib=1) */
+ extern void spes_cpufreq_init(void);   /* bsd/dev/spes_cpufreq.c (spescpufreq=0 off) */
++extern void spes_amp_init(void);       /* bsd/dev/spes_amp.c (spesamp=1) */
+ extern void sweet_touch_init(void);
+ extern void sweet_usb_probe(void);
+ 
+@@ -786,6 +787,7 @@ sweet_ufs_init(void)
+ 		printf("SPES: PMIC keys %s; USB disabled\n", keys == 1 ? "requested" : "disabled");
+ 		spes_cpufreq_init();
+ 		spes_vib_init();
++		spes_amp_init();
+ 		return 0;
+ 	}
+ 	sweet_keys_init();

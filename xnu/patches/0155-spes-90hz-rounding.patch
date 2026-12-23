@@ -1,12 +1,8 @@
-90 Hz: round the new frame length.
-
-all31: "panel sent 59.999 frames/s: 3648 lines (2400 shown)", then "90 Hz not set (target 2431
-lines, active 2400 ...)": 3648 * 59.999 / 90 truncated to 2431, one under 2400 + 32. Rounded it is
-2432, the DT's 90 Hz timing.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 9f90bda..8409f1b 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -768,7 +768,9 @@
+@@ -768,7 +768,9 @@ AppleCLCD::setupRate(void)
  	uint32_t mhz = measureRate(vtotal);
  	IOLog("SWEET FB: rate: panel sent %u.%03u frames/s: %u lines (%u shown), %u clocks a line; DSI total %#x\n",
  	    mhz / 1000, mhz % 1000, vtotal, active, line, dsiTotal);

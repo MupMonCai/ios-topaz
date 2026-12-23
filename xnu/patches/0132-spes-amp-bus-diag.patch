@@ -1,14 +1,8 @@
-Amplifier bus diagnosis: SDA/SCL pad levels and the always-powered chips on SE1.
-
-All chips NACKed with the pins already on qup1 (all12, all13), the LED driver too. The live DT
-puts the max77729 charger/fuel gauge (0x66) and sc8551 charger (0x65) on the same bus; both run
-off the battery, so they tell a dead bus from unpowered amplifiers. The pad levels of GPIO 4/5
-are logged before any transfer (idle I2C is high), and the pin config is only changed when
-the function is not qup1 (0130 dropped the pull-up).
-
+diff --git a/bsd/dev/spes_amp.c b/bsd/dev/spes_amp.c
+index 89cdeea..2c2533e 100644
 --- a/bsd/dev/spes_amp.c
 +++ b/bsd/dev/spes_amp.c
-@@ -28,8 +28,9 @@
+@@ -28,8 +28,9 @@ void spes_amp_init(void);
  #define AMP_RCG         0x1f278u        /* QUP0 S1 CMD; CFG +4, branch -4 */
  #define AMP_SE_PA       0x04a84000u
  /*
@@ -20,7 +14,7 @@ the function is not qup1 (0130 dropped the pull-up).
   * touch driver's qup2 pins GPIO 6/7 (WEST 0x500000, mux 1).
   */
  #define AMP_WEST_PA     0x00500000u
-@@ -242,18 +243,25 @@
+@@ -242,18 +243,25 @@ spes_amp_init(void)
  		return;
  	}
  	for (uint32_t pin = 4; pin <= 5; pin++) {

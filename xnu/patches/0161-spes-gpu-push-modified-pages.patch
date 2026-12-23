@@ -1,15 +1,8 @@
-GPU submissions push only the pages the processor wrote (gpu_modpush, default 1).
-
-all38 with backboardd on Metal: "21-55 submissions in ~5 s: ... 33748-47954 KB out of the cache in
-15396-27875 us a submission": every surface and host import a submission named (some 1600 buffers)
-was pushed whole, by seed/every 50 ms for surfaces and every time for host imports. For memory XNU
-manages, each page is now pushed only when pmap's modified bit says the processor wrote it since the
-last push, and the bit is cleared. Unmanaged memory (pools) keeps the old rules; gpu_modpush=0 is
-the old behaviour.
-
+diff --git a/iokit/Kernel/arm/RedwoodGPU.cpp b/iokit/Kernel/arm/RedwoodGPU.cpp
+index 85ec769..09a77fc 100644
 --- a/iokit/Kernel/arm/RedwoodGPU.cpp
 +++ b/iokit/Kernel/arm/RedwoodGPU.cpp
-@@ -426,6 +426,49 @@
+@@ -426,6 +426,49 @@ struct gpu_buffer {
  };
  
  extern "C" vm_map_address_t phystokv(uint64_t pa);   /* osfmk/arm pmap (pmap_paddr_t = uint64_t) */
@@ -59,13 +52,13 @@ the old behaviour.
  
  /*
   * The program's pages of a host buffer out of this processor's cache, through the kernel's map of
-@@ -1110,6 +1153,9 @@
- 			 * cost 6-16 ms a submission.
+@@ -1111,6 +1154,9 @@ RedwoodGPUUserClient::submit(struct msm_gem_submit * request)
  			 */
  			continue;
-+		}
+ 		}
 +		if ((b->surface != NULL || b->host) && pushModified(b->memory, b->size, &gGPUStat.flushed)) {
 +			continue;                       /* only the pages written since the last push */
- 		}
++		}
  		if (b->surface != NULL) {
  			uint32_t seed = *(volatile uint32_t *)((uint8_t *)b->surface->state->getBytesNoCopy() + 0xc);
+ 

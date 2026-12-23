@@ -1,9 +1,8 @@
-Display off shows black after direct scanout (MakrSas/ios-topaz 0152); panel sleep and
-brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=1.
-
+diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
+index 9ff9cb0..8e4f8b4 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -148,6 +148,20 @@
+@@ -148,6 +148,20 @@ public:
  	uint32_t      fDirectFrames, fCopiedFrames;
  	void          scanFrom(uint64_t pa, uint32_t stride, SweetSurface *s);
  	bool          directPresent(const uint8_t *rec, SweetSurface **surfaces);
@@ -24,7 +23,7 @@ brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=
  
  	bool start(IOService *provider) APPLE_KEXT_OVERRIDE;
  	void addClient(IOMobileFramebufferUserClient *client);
-@@ -244,6 +258,25 @@
+@@ -244,6 +258,25 @@ AppleCLCD::start(IOService *provider)
  			sweet_scanout_set_geometry(fLogicalW, fLogicalH);
  		}
  	}
@@ -50,7 +49,7 @@ brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=
  	if (fLock == NULL || fClients == NULL || fPixels == 0 || fWorkLoop == NULL) {
  		IOLog("SWEET FB: setup failed\n");
  		OSSafeReleaseNULL(fSurface);    /* stays published: also held by the table */
-@@ -373,6 +406,11 @@
+@@ -373,6 +406,11 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
  	if (fb->fPowerOff) {
  		if (fb->fDirect && fb->fScanPhys != fb->fBootSrc) {
  			fb->scanFrom(fb->fBootSrc, fb->fBootStride, NULL);    /* the fade draws in panel memory */
@@ -62,7 +61,7 @@ brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=
  		}
  		/* Fade out: halve every channel each vsync, then black, then idle. */
  		uint32_t step = fb->fFadeStep;
-@@ -699,7 +737,146 @@
+@@ -699,6 +737,145 @@ AppleCLCD::directPresent(const uint8_t *rec, SweetSurface **surfaces)
  	return true;
  }
  
@@ -82,7 +81,7 @@ brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=
 + * panel took nothing in high speed), software trigger, wait for CMD_DMA_DONE. Caller holds
 + * fDsiLock.
 + */
- bool
++bool
 +AppleCLCD::dsiSend(const uint8_t hdr[4], const uint8_t *payload, uint32_t len)
 +{
 +	if (fDsi == NULL || len > 60) {
@@ -205,11 +204,10 @@ brightness over DSI DCS (Topaz 0104/0106/0143), opt-in with boot-arg sweetpanel=
 +	return kIOReturnSuccess;
 +}
 +
-+bool
+ bool
  IOMobileFramebufferUserClient::initWithTask(task_t owningTask, void *securityID, UInt32 type)
  {
- 	if (!IOUserClient::initWithTask(owningTask, securityID, type)) {
-@@ -860,13 +1037,17 @@
+@@ -860,13 +1037,17 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
  				break;
  			}
  			IOLockLock(fFB->fLock);

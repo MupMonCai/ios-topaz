@@ -1,16 +1,8 @@
-GPU submissions carry their own start/end times (spesgputime, default 1).
-
-all39 (0161): the cache push fell from 33-48 MB / 15-28 ms to 0.3-1.2 MB / ~1 ms a submission,
-but the UI is still slow (5-10 submissions a second) and "the GPU worked 0 us" because
-redwood_gpu_worked() never measured anything. As msm's a6xx_submit, CP_REG_TO_MEM copies
-CP_ALWAYS_ON_COUNTER (0x980, 19.2 MHz) before the indirect buffers and after CP_WAIT_FOR_IDLE
-into the fence page (GPU 0x011f0800, CPU dma+0xc800), 64 start/end slots by fence. The
-RedwoodGPU summary line then says how long the 3D core itself took per submission, which
-separates GPU time (clock, 300 MHz) from CPU time in metal2vulkan/Turnip.
-
+diff --git a/bsd/dev/spes_gpu_backend.h b/bsd/dev/spes_gpu_backend.h
+index 086521c..7aa66dd 100644
 --- a/bsd/dev/spes_gpu_backend.h
 +++ b/bsd/dev/spes_gpu_backend.h
-@@ -19,7 +19,7 @@
+@@ -19,7 +19,7 @@ static struct {
   uint64_t *l2, *tables[SPES_GPU_TABLES];
   uint8_t used[SPES_GPU_GRANULES];
   struct { uint64_t base, size, span; bool unmapped; } buffers[SPES_GPU_BUFFERS];
@@ -19,7 +11,7 @@ separates GPU time (clock, 300 MHz) from CPU time in metal2vulkan/Turnip.
  } sg;
  uint32_t gpu_va, gpu_log;
  extern void RedwoodGPUStart(void);
-@@ -188,10 +188,30 @@
+@@ -188,10 +188,30 @@ static uint32_t spes_gpu_reject(const char *why, unsigned i, uint64_t address, u
   return 0;
  }
  #define SPES_GPU_MAX_IBS 128u
@@ -51,7 +43,7 @@ separates GPU time (clock, 300 MHz) from CPU time in metal2vulkan/Turnip.
   /* The hardware-proven A610 order: indirect buffer(s), CP_WAIT_FOR_IDLE, then
    * CACHE_FLUSH_TS. Do not prepend EAGL-style invalidate events here. */
   for(unsigned i=0;i<count;++i){
-@@ -207,6 +227,7 @@
+@@ -207,6 +227,7 @@ uint32_t redwood_gpu_submit(const uint64_t *addresses,const uint32_t *words,uint
   }
   uint32_t fence=sg.fence+1;
   commands[n++]=0x70268000;
@@ -59,7 +51,7 @@ separates GPU time (clock, 300 MHz) from CPU time in metal2vulkan/Turnip.
   commands[n++]=0x70460004;commands[n++]=4;commands[n++]=0x011f0024;
   commands[n++]=0;commands[n++]=fence;
   /* As redwood_adreno.c: up to 2 s for room, 100 us at a time. */
-@@ -234,8 +255,23 @@
+@@ -234,8 +255,23 @@ void redwood_gpu_space(uint64_t *used,uint32_t *live,uint64_t *largest,unsigned
   for(unsigned i=0;i<SPES_GPU_BUFFERS;++i)if(sg.buffers[i].base)++*live;
   *most=*holes;
  }
@@ -84,7 +76,7 @@ separates GPU time (clock, 300 MHz) from CPU time in metal2vulkan/Turnip.
  }
  /* Only hardware facts from the spes A610 descriptor; do not copy A642L caps. */
  bool redwood_gpu_parameter(uint32_t which,uint64_t *value){
-@@ -267,6 +303,7 @@
+@@ -267,6 +303,7 @@ static bool spes_gpu_backend_start(vm_offset_t gpu,vm_offset_t smmu,uint32_t con
   for(unsigned i=256;i<256+SPES_GPU_TABLES;++i)if(l2[i])return false;
   sg.gpu=gpu;sg.smmu=smmu;sg.context=context;sg.dma=dma;sg.l2=l2;sg.tail=tail;
   sg.fence=((volatile uint32_t *)(dma+0xc000))[9];

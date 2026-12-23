@@ -1,13 +1,8 @@
-sweet: drop KPI exports that only Apple's closed per-SoC library defines
-(DART/SART/UAT IOMMUs, NVMe PPL, pmap_iommu_*, IOUnifiedAddressTranslator).
-None of that hardware exists on SM7150; kextsymboltool rejects exports
-the kernel does not define. Verified with tools/check-exports.py.
-
 diff --git a/config/Private.arm64.exports b/config/Private.arm64.exports
-index db31d71..3ccaaf7 100644
+index 126605f..6a3e7be 100644
 --- a/config/Private.arm64.exports
 +++ b/config/Private.arm64.exports
-@@ -75,48 +75,13 @@ _mach_bridge_recv_timestamps
+@@ -84,51 +84,16 @@ _mach_bridge_recv_timestamps
  _mach_bridge_init_timestamp
  _mach_bridge_set_params
  _vfs_resolver_result
@@ -28,6 +23,9 @@ index db31d71..3ccaaf7 100644
 -_t8110dart_max_translation_levels
 -_t8110dart_vo_tte
 -_t8110dart_vo_tt_index
+ _ml_amcc_error_inject_register
+ _ml_dcs_error_inject_register
+ _ml_mem_fault_report_enable_register
  _ml_mcache_flush_callback_register
 -_uat_get_desc
  _set_invalidate_hmac_function
@@ -57,10 +55,10 @@ index db31d71..3ccaaf7 100644
  __ZN24IOBufferMemoryDescriptor20inTaskWithGuardPagesEP4taskjy
  __ZN27IOGuardPageMemoryDescriptor12initWithSizeEm
 diff --git a/config/Private.exports b/config/Private.exports
-index 252f91f..95550c9 100644
+index 73504c4..a678bce 100644
 --- a/config/Private.exports
 +++ b/config/Private.exports
-@@ -778,11 +778,9 @@ _kernel_image4_get_monitor_exports
+@@ -902,11 +902,9 @@ _kernel_image4_get_monitor_exports
  _pmap_claim_reserved_ppl_page
  _pmap_free_reserved_ppl_page
  _pmap_in_ppl
