@@ -1,0 +1,372 @@
+diff --git a/bsd/dev/arm/cons.c b/bsd/dev/arm/cons.c
+index 1734528..f8a42d0 100644
+--- a/bsd/dev/arm/cons.c
++++ b/bsd/dev/arm/cons.c
+@@ -127,6 +127,28 @@ cnread(__unused dev_t dev, struct uio *uio, int ioflag)
+ int
+ cnwrite(__unused dev_t dev, struct uio *uio, int ioflag)
+ {
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++	/*
++	 * A launchd job pointed at /dev/console (tools/patch-launchd-plist.py: PosterBoard, pkd)
++	 * wrote to the screen console, which sweetfb_noconsole mutes, and never reached the
++	 * persistent log. For the processes in boot-arg sweetnull it goes to the log as "|name| text",
++	 * like their /dev/null writes (bsd/dev/mem.c).
++	 */
++	extern bool sweet_console_tee(char *name, size_t len);
++	char name[32];
++	if (sweet_console_tee(name, sizeof(name))) {
++		while (uio_resid(uio) > 0) {
++			char buf[256];
++			int c = (int)MIN(uio_resid(uio), (user_ssize_t)sizeof(buf));
++			int error = uiomove(buf, c, uio);
++			if (error) {
++				return error;
++			}
++			printf("|%s| %.*s%s", name, c, buf, (c > 0 && buf[c - 1] == '\n') ? "" : "\n");
++		}
++		return 0;
++	}
++#endif
+ 	int error;
+ 	struct tty *constty = copy_constty();
+ 	if (constty) {
+@@ -186,28 +208,6 @@ finish:
+ int
+ cnselect(__unused dev_t dev, int flag, void *wql, struct proc *p)
+ {
+-#if defined(ARM64_BOARD_CONFIG_SWEET)
+-	/*
+-	 * A launchd job pointed at /dev/console (tools/patch-launchd-plist.py: PosterBoard, pkd)
+-	 * wrote to the screen console, which sweetfb_noconsole mutes, and never reached the
+-	 * persistent log. For the processes in boot-arg sweetnull it goes to the log as "|name| text",
+-	 * like their /dev/null writes (bsd/dev/mem.c).
+-	 */
+-	extern bool sweet_console_tee(char *name, size_t len);
+-	char name[32];
+-	if (sweet_console_tee(name, sizeof(name))) {
+-		while (uio_resid(uio) > 0) {
+-			char buf[256];
+-			int c = (int)MIN(uio_resid(uio), (user_ssize_t)sizeof(buf));
+-			int error = uiomove(buf, c, uio);
+-			if (error) {
+-				return error;
+-			}
+-			printf("|%s| %.*s%s", name, c, buf, (c > 0 && buf[c - 1] == '\n') ? "" : "\n");
+-		}
+-		return 0;
+-	}
+-#endif
+ 	int error;
+ 	struct tty *constty = copy_constty();
+ 	if (constty) {
+diff --git a/bsd/dev/sweet_touch.c b/bsd/dev/sweet_touch.c
+index b420aa9..0afe18c 100644
+--- a/bsd/dev/sweet_touch.c
++++ b/bsd/dev/sweet_touch.c
+@@ -21,6 +21,7 @@
+ #include <arm/caches_internal.h>
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
++#include <vm/vm_kern_xnu.h>
+ #include "sweet_sqe.h"
+ #include "sweet_zap.h"
+ 
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+index 2a44f39..267a1bc 100644
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -35,6 +35,7 @@
+ #include <arm/caches_internal.h>
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
++#include <vm/vm_kern_xnu.h>
+ #include <pexpert/pexpert.h>
+ #include <pexpert/device_tree.h>
+ #include <libkern/libkern.h>
+diff --git a/bsd/dev/sweet_usb.c b/bsd/dev/sweet_usb.c
+index 9c42e45..b8c911f 100644
+--- a/bsd/dev/sweet_usb.c
++++ b/bsd/dev/sweet_usb.c
+@@ -20,6 +20,7 @@
+ #include <arm/caches_internal.h>
+ #include <vm/pmap.h>
+ #include <vm/vm_kern.h>
++#include <vm/vm_kern_xnu.h>
+ #include <pexpert/pexpert.h>
+ #include <kern/locks.h>
+ #include <sys/kpi_mbuf.h>
+diff --git a/bsd/kern/kern_trustcache.c b/bsd/kern/kern_trustcache.c
+index 6d874f5..a2df352 100644
+--- a/bsd/kern/kern_trustcache.c
++++ b/bsd/kern/kern_trustcache.c
+@@ -763,6 +763,12 @@ xnu_query_trust_cache(
+ 		return KERN_INVALID_ARGUMENT;
+ 	}
+ 
++#if defined(SWEET)
++	if (trust_cache_rt == NULL) {
++		return KERN_NOT_FOUND;
++	}
++#endif
++
+ 	/* Lock the runtime as shared */
+ 	lck_rw_lock_shared(&trust_cache_rt_lock);
+ 
+@@ -1096,15 +1102,6 @@ load_legacy_trust_cache(
+ 		printf("successfully loaded legacy trust cache\n");
+ 	}
+ 
+-#if defined(SWEET)
+-	if (trust_cache_rt == NULL) {
+-		if (query_type >= kTCQueryTypeTotal) {
+-			return KERN_INVALID_ARGUMENT;
+-		}
+-		return KERN_NOT_FOUND;
+-	}
+-#endif
+-
+ 	return ret;
+ }
+ 
+diff --git a/bsd/kern/sweet_amfi.c b/bsd/kern/sweet_amfi.c
+index f2bf6aa..531cd31 100644
+--- a/bsd/kern/sweet_amfi.c
++++ b/bsd/kern/sweet_amfi.c
+@@ -38,6 +38,8 @@
+ #include <kern/task.h>
+ #include <vm/vm_kern.h>
+ #include <vm/vm_map.h>
++#include <vm/vm_map_xnu.h>
++#include <vm/vm_kern_xnu.h>
+ #include <security/mac_policy.h>
+ 
+ /* iokit/Kernel/arm/SweetEntitlements.cpp */
+diff --git a/config/MASTER.arm64.sweet b/config/MASTER.arm64.sweet
+index e305f0d..b68ba6a 100644
+--- a/config/MASTER.arm64.sweet
++++ b/config/MASTER.arm64.sweet
+@@ -8,25 +8,28 @@
+ #
+ # Mach Operating System
+ # Copyright (c) 1986 Carnegie-Mellon University
+-# Copyright 2001-2018 Apple Inc.
++# Copyright 2001-2024 Apple Inc.
+ #
+ # All rights reserved.  The CMU software License Agreement
+ # specifies the terms and conditions for use and redistribution.
+-#  
+ ######################################################################
+ #
+ #  Master Apple configuration file (see the master machine independent
+ #  configuration file for a description of the file format).
+ #
+ ######################################################################
+-#  
+ #  Standard Apple OS Configurations:
+ #  -------- ----- -- ---------------
+ #
+-#  KERNEL_BASE =    [ arm64 config_pmap_ppl medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot nos_arm_asm nos_arm_pmap ]
++#if MASTER_CONFIG_ENABLE_SPTM
++#  ARM_EXTRAS_BASE = [ config_sptm config_sptm_iommu ]
++#else
++#  ARM_EXTRAS_BASE = [ config_pmap_ppl ]
++#endif
++#  KERNEL_BASE =    [ arm64 medium msgb_large config_requires_u32_munging config_delay_idle_sleep config_proc_udata_storage config_uexc config_darkboot ARM_EXTRAS_BASE nos_arm_asm nos_arm_pmap ]
+ #  KERNEL_RELEASE = [ KERNEL_BASE ]
+-#  KERNEL_DEV =     [ KERNEL_BASE development mach_assert config_xnupost proc_ref_debug config_proc_resource_limits ]
+-#  KERNEL_DEBUG =   [ KERNEL_BASE debug mach_assert config_xnupost config_waitq_stats config_workloop_debug config_proc_resource_limits ]
++#  KERNEL_DEV =     [ KERNEL_BASE development mach_assert config_xnupost proc_ref_debug config_proc_resource_limits config_ext_paniclog ]
++#  KERNEL_DEBUG =   [ KERNEL_BASE debug mach_assert config_xnupost config_waitq_stats config_workloop_debug config_proc_resource_limits config_ext_paniclog ]
+ #  BSD_BASE =       [ mach_bsd sysv_sem sysv_msg sysv_shm config_netboot config_imageboot psynch config_proc_uuid_policy config_coredump pgo config_personas ]
+ #  BSD_RELEASE =    [ BSD_BASE ]
+ #  BSD_DEV =        [ BSD_BASE config_vnguard ]
+@@ -40,9 +43,9 @@
+ #  SKYWALK_RELEASE = [ SKYWALK_BASE ]
+ #  SKYWALK_DEV =    [ SKYWALK_BASE ]
+ #  SKYWALK_DEBUG =  [ SKYWALK_BASE ]
+-#  NETWORKING =     [ inet bpfilter dummynet traffic_mgt sendfile ah_all_crypto bond vlan gif stf ifnet_input_chk config_mbuf_jumbo if_bridge MULTIPATH if_fake remote_vif ]
++#  NETWORKING =     [ inet bpfilter dummynet traffic_mgt sendfile ah_all_crypto bond vlan gif stf ifnet_input_chk config_mbuf_jumbo if_bridge MULTIPATH if_fake if_redirect remote_vif ]
+ #  NETWORKING_RELEASE = [ NETWORKING ]
+-#  NETWORKING_DEV = [ NETWORKING_RELEASE packet_mangler if_headless ]
++#  NETWORKING_DEV = [ NETWORKING_RELEASE packet_mangler if_headless kctl_test ]
+ #  NETWORKING_DEBUG = [ NETWORKING_DEV ]
+ #  VPN =            [ ipsec flow_divert necp content_filter ]
+ #  PF =             [ pf pflog ]
+@@ -60,10 +63,16 @@
+ #  LIBKERN_RELEASE =[ LIBKERN_BASE zlib ]
+ #  LIBKERN_DEV =    [ LIBKERN_BASE zlib iotracking ]
+ #  LIBKERN_DEBUG =  [ LIBKERN_BASE zlib iotracking ]
+-#  PERF_DBG_BASE =  [ config_dtrace mach_kdp config_serial_kdp kdp_interactive_debugging config_kdp_coredump_encryption config_pervasive_energy PERFMON_BASE kperf kpc ]
++#if SOC_IS_VIRTUALIZED
++#  CPU_COUNTERS_BASE = [ ]
++#else /*!SOC_IS_VIRTUALIZED*/
++#  CPU_COUNTERS_BASE = [ config_cpu_counters config_pervasive_cpi config_pervasive_energy ]
++#endif /*SOC_IS_VIRTUALIZED*/
++#  PERF_DBG_BASE =  [ config_dtrace mach_kdp config_serial_kdp kdp_interactive_debugging config_kdp_coredump_encryption CPU_COUNTERS_BASE kperf ]
+ #  PERF_DBG_RELEASE=[ PERF_DBG_BASE ist_kdebug ]
+ #  PERF_DBG_DEV =   [ PERF_DBG_BASE lock_stats zleaks alternate_debugger sched_hygiene_debug config_debug_syscall_rejection config_iotrace ]
+ #  PERF_DBG_DEBUG = [ PERF_DBG_BASE lock_stats zleaks alternate_debugger sched_hygiene_debug config_debug_syscall_rejection config_iotrace ]
++#  PERF_DBG_KASAN = [ PERF_DBG_BASE lock_stats zleaks alternate_debugger config_debug_syscall_rejection config_iotrace ]
+ #if SOC_IS_VIRTUALIZED
+ #  PARAVIRT_BASE =  [ config_pv_ticket ]
+ #else
+@@ -71,23 +80,34 @@
+ #endif /*SOC_IS_VIRTUALIZED*/
+ #  MACH_BASE =      [ mach config_ecc_logging vc_progress_white importance_inheritance config_atm config_coalitions config_iosched config_sysdiagnose config_telemetry config_mach_bridge_recv_time config_quiesce_counter config_arm_pfz config_user_notification phys_write_acct config_service_port_info config_voucher_deprecated PARAVIRT_BASE config_ledger_interval_max ]
+ #  MACH_RELEASE =   [ MACH_BASE ]
+-#  MACH_DEV =       [ MACH_BASE config_io_accounting importance_trace ]
+-#  MACH_DEBUG =     [ MACH_BASE config_io_accounting importance_trace importance_debug ]
+-#  SCHED_BASE =     [ config_sched_traditional config_sched_multiq config_sched_deferred_ast config_clutch config_sched_sfi config_sched_auto_join config_preadopt_tg ]
++#  MACH_DEV =       [ MACH_BASE config_io_accounting importance_trace config_task_suspend_stats ]
++#  MACH_DEBUG =     [ MACH_BASE config_io_accounting importance_trace importance_debug config_task_suspend_stats ]
++#  SCHED_BASE =     [ config_sched_timeshare_core config_sched_deferred_ast config_clutch config_sched_sfi config_sched_auto_join config_preadopt_tg ]
+ #  SCHED_RELEASE =  [ SCHED_BASE ]
+ #  SCHED_DEV =      [ SCHED_BASE ]
+-#  SCHED_DEBUG =    [ SCHED_BASE config_sched_grrr config_sched_proto ]
+-#  VM_BASE =        [ vm_pressure_events memorystatus config_code_decryption encrypted_swap config_deferred_reclaim ]
++#  SCHED_DEBUG =    [ SCHED_BASE ]
++#if   MASTER_CONFIG_ENABLE_SPTM
++#  VM_EXTRA =       [ ]
++#  VM_EXTRA_DEV =   [ ]
++#else
++#  VM_EXTRA =       [ ]
++#  VM_EXTRA_DEV =   [ pgzalloc ]
++#endif /* MASTER_CONFIG_ENABLE_KERNEL_TAG && MASTER_CONFIG_ENABLE_SPTM */
++#  VM_BASE =        [ vm_pressure_events memorystatus config_code_decryption encrypted_swap config_deferred_reclaim VM_EXTRA ]
+ #  VM_RELEASE =     [ VM_BASE ]
+-#  VM_DEV =         [ VM_BASE dynamic_codesigning pgzalloc ]
+-#  VM_DEBUG =       [ VM_BASE dynamic_codesigning pgzalloc ]
+-#  VM_KASAN =       [ VM_BASE dynamic_codesigning config_kasan config_ubsan config_kcov config_ksancov kernel_tbi ]
+-#  SECURITY =       [ config_macf config_audit kernel_integrity config_csr config_csr_from_dt config_setuid config_kas_info config_secure_bsd_root config_arcade config_supplemental_signatures second_static_trust_cache reslide_shared_cache ]
+-#  BASE =           [ PF VPN SECURITY NFS ]
+-#  RELEASE =        [ BASE KERNEL_RELEASE BSD_RELEASE FILESYS_RELEASE SKYWALK_RELEASE NETWORKING_RELEASE IOKIT_RELEASE LIBKERN_RELEASE    PERF_DBG_RELEASE MACH_RELEASE SCHED_RELEASE VM_RELEASE ]
+-#  DEVELOPMENT =    [ BASE KERNEL_DEV     BSD_DEV     FILESYS_DEV     SKYWALK_DEV     NETWORKING_DEV     IOKIT_DEV     LIBKERN_DEV        PERF_DBG_DEV     MACH_DEV     SCHED_DEV     VM_DEV     ]
+-#  DEBUG =          [ BASE KERNEL_DEBUG   BSD_DEBUG   FILESYS_DEBUG   SKYWALK_DEBUG   NETWORKING_DEBUG   IOKIT_DEBUG   LIBKERN_DEBUG      PERF_DBG_DEBUG   MACH_DEBUG   SCHED_DEBUG   VM_DEBUG   ]
+-#  KASAN =          [ BASE KERNEL_DEV     BSD_DEV     FILESYS_DEV     SKYWALK_DEV     NETWORKING_DEV     IOKIT_DEV     LIBKERN_DEV        PERF_DBG_DEV     MACH_DEV     SCHED_DEV     VM_KASAN   ]
++#  VM_DEV =         [ VM_BASE dynamic_codesigning VM_EXTRA_DEV ]
++#  VM_DEBUG =       [ VM_BASE dynamic_codesigning VM_EXTRA_DEV ]
++#  VM_KASAN =       [ VM_BASE dynamic_codesigning config_kasan config_ubsan config_kcov config_ksancov kernel_tagging kernel_tbi ]
++#  SECURITY_BASE  =   [ config_macf config_audit kernel_integrity config_csr config_csr_from_dt config_setuid config_kas_info config_secure_bsd_root config_arcade config_supplemental_signatures second_static_trust_cache reslide_shared_cache ]
++#  SECURITY_RELEASE = [ SECURITY_BASE ]
++#  SECURITY_DEV   =   [ SECURITY_BASE ]
++#  SECURITY_DEBUG =   [ SECURITY_BASE ]
++#  BASE =           [ PF VPN NFS ]
++#  RELEASE =        [ BASE KERNEL_RELEASE BSD_RELEASE FILESYS_RELEASE SKYWALK_RELEASE NETWORKING_RELEASE IOKIT_RELEASE LIBKERN_RELEASE    PERF_DBG_RELEASE MACH_RELEASE SCHED_RELEASE VM_RELEASE SECURITY_RELEASE ]
++#  DEVELOPMENT =    [ BASE KERNEL_DEV     BSD_DEV     FILESYS_DEV     SKYWALK_DEV     NETWORKING_DEV     IOKIT_DEV     LIBKERN_DEV        PERF_DBG_DEV     MACH_DEV     SCHED_DEV     VM_DEV     SECURITY_DEV     ]
++#  DEBUG =          [ BASE KERNEL_DEBUG   BSD_DEBUG   FILESYS_DEBUG   SKYWALK_DEBUG   NETWORKING_DEBUG   IOKIT_DEBUG   LIBKERN_DEBUG      PERF_DBG_DEBUG   MACH_DEBUG   SCHED_DEBUG   VM_DEBUG   SECURITY_DEBUG   ]
++#  KASAN =          [ BASE KERNEL_DEV     BSD_DEV     FILESYS_DEV     SKYWALK_DEV     NETWORKING_DEV     IOKIT_DEV     LIBKERN_DEV        PERF_DBG_KASAN   MACH_DEV     SCHED_DEV     VM_KASAN   SECURITY_DEV     ]
++#  SPTM =           [ BASE KERNEL_DEV     BSD_DEV     FILESYS_DEV     SKYWALK_DEV     NETWORKING_DEV     IOKIT_DEV     LIBKERN_DEV        PERF_DBG_DEV     MACH_DEV     SCHED_DEV     VM_DEV     SECURITY_DEV     ]
+ #
+ ######################################################################
+ #
+@@ -113,3 +133,4 @@ options CONFIG_HYPERVISOR_PUBLIC   # unrestricted entitlement for hypervisor
+ 
+ options   CONFIG_RESLIDE_SHARED_CACHE		# <reslide_shared_cache>
+ options   CONFIG_KERNEL_TBI		# <kernel_tbi>
++options   CONFIG_KERNEL_TAGGING		# <kernel_tagging>
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index 6ff4a77..e5d407d 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1268,6 +1268,13 @@ ml_parse_cpu_topology(void)
+ 		}
+ #endif
+ 
++#if defined(SWEET)
++		/* Aff1 encodes the core on SM7150, not an Apple cluster ID. */
++		cpu->die_cluster_id = (int)ml_readprop(child, "die-cluster-id", 0);
++		cluster->die_cluster_id = cpu->die_cluster_id;
++
++		cpu->cluster_core_id = (int)ml_readprop(child, "cluster-core-id", cpu->phys_id >> 8);
++#else
+ 		cpu->die_cluster_id = (int)ml_readprop(child, "die-cluster-id", MPIDR_CLUSTER_ID(cpu->phys_id));
+ 		cluster->die_cluster_id = cpu->die_cluster_id;
+ 
+@@ -3027,11 +3034,6 @@ ml_cluster_wfe_timeout(uint32_t wfe_cluster_id)
+ 		wfet = wfe_rec_override_mat;
+ 	}
+ #endif
+-#if defined(SWEET)
+-		/* Aff1 encodes the core on SM7150, not an Apple cluster ID. */
+-		cpu->die_cluster_id = (int)ml_readprop(child, "die-cluster-id", 0);
+-		cpu->cluster_core_id = (int)ml_readprop(child, "cluster-core-id", cpu->phys_id >> 8);
+-#else
+ 	return wfet;
+ }
+ 
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index 03db544..9a0bfc1 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -275,9 +275,26 @@ _cnputc(char c, bool poll)
+  *             waiting for an interrupt when the hardware device isn't ready
+  * @param size The number of characters to print to the console.
+  */
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++extern void sweet_log_append(const char *c, int size);  /* bsd/dev/sweet_ufs.c */
++/*
++ * Set by AppleCLCD (boot-arg sweetfb_noconsole=1) once the GUI presents:
++ * console text still goes to the persistent log, but is not drawn over
++ * the GUI. A panic draws again.
++ */
++int sweet_console_muted;
++#endif
++
+ static inline void
+ _cnputs(char *c, int size, bool poll)
+ {
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++	sweet_log_append(c, size);
++	if (sweet_console_muted && !panic_active()) {
++		return;
++	}
++#endif
++
+ 	if (disableConsoleOutput) {
+ 		return;
+ 	}
+@@ -712,16 +729,6 @@ static uint32_t cons_test_ops_count = 0;
+ /*
+  * Log to console by multiple methods - printf, unbuffered write, console_write()
+  */
+-#if defined(ARM64_BOARD_CONFIG_SWEET)
+-extern void sweet_log_append(const char *c, int size);  /* bsd/dev/sweet_ufs.c */
+-/*
+- * Set by AppleCLCD (boot-arg sweetfb_noconsole=1) once the GUI presents:
+- * console text still goes to the persistent log, but is not drawn over
+- * the GUI. A panic draws again.
+- */
+-int sweet_console_muted;
+-#endif
+-
+ static void
+ log_to_console_func(void * arg __unused, wait_result_t wres __unused)
+ {
+@@ -767,13 +774,6 @@ console_serial_parallel_log_tests(void)
+ kern_return_t
+ console_serial_test(void)
+ {
+-#if defined(ARM64_BOARD_CONFIG_SWEET)
+-	sweet_log_append(c, size);
+-	if (sweet_console_muted && !panic_active()) {
+-		return;
+-	}
+-#endif
+-
+ 	unsigned long i;
+ 	char buffer[CPU_CONS_BUF_SIZE];
+ 
+diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
+index b7fbdf6..de4f9bd 100644
+--- a/osfmk/kern/exception.c
++++ b/osfmk/kern/exception.c
+@@ -967,6 +967,8 @@ exception_triage(
+ 
+ #if defined(ARM64_BOARD_CONFIG_SWEET)
+ #include <vm/vm_shared_region.h>
++#include <vm/vm_shared_region_xnu.h>
++#include <vm/vm_map_internal.h>
+ #include <arm/thread.h>
+ 
+ /*
